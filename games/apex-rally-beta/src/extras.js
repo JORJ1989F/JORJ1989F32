@@ -40,10 +40,10 @@
       }
     }
   };
-  setInterval(loop, 16);
+  let timer = 0; const run = () => { if (!timer) { last = 0; timer = setInterval(() => { loop(); if (!on && !(ph > 0)) { clearInterval(timer); timer = 0; } }, 16); } }; // only while the wipers move
   const X = G.RallyExtras = {
     get wipers() { return on; },
-    setWipers(v) { mount(); on = !!v; return on; },
+    setWipers(v) { mount(); on = !!v; run(); return on; },
     toggleWipers() { const v = X.setWipers(!on); X.toast(v ? 'Wipers on' : 'Wipers off'); return v; },
     // true while the camera sits in or on the car (cockpit, bonnet, bumper)
     setInside(v) { inside = !!v; },

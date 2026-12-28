@@ -8,10 +8,11 @@ import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { LOCATIONS, TIMES, CLASSES, CARS, QUALITY, WV_TARMAC } from './data.js';
 import { World } from './world.js';
 import { buildCar, STYLES } from './car.js';
-import { buildModelCar, loadModel, modelReady, isModelCar } from './models.js';
+import { buildModelCar, loadModel, modelReady, isModelCar, trimModels } from './models.js';
 import { SunMoon } from './sky.js';
 import { classModel, estimateTop, countParameters } from './realism.js';
 import { Vehicle } from './physics.js';
+import { help, HELP } from './help.js';
 import { Particles, Skids, Snowfall, Rain, makeStars } from './fx.js';
 import { AudioFX, SOUND_DEFAULTS } from './audio.js';
 import { setupOffline } from './offline.js';
@@ -39,7 +40,9 @@ const store = {
 };
 // the first start copies best times, ghosts and the season over from Apex Rally; the old save is only read
 if (!store.get('moved', false)) { store.set('moved', true); try { for (const k of Object.keys(localStorage)) if (/^apexrally\.(best\.|ghostKeys$|season$)/.test(k)) { const n = 'apexrallybeta.' + k.slice(10); if (localStorage.getItem(n) == null) localStorage.setItem(n, localStorage.getItem(k)); } } catch (e) { /* storage is blocked or full */ } }
-const S = Object.assign({ renderer: 'webgl', loc: 0, stage: 0, county: 19, seed: null, time: 'auto', car: 0, quality: 'low', voice: false, sound: true, units: 'kmh', level: 'club', blur: true, cam: 0, look: 'off', mode: '3d', v2: 0 }, store.get('settings', {}));
+// a settings record that was damaged is put right piece by piece, so the game always starts
+const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, mend = v => { const o = { ...obj(v) }, whole = (k, max) => { if (k in o && !(Number.isInteger(o[k]) && o[k] >= 0 && o[k] < max)) delete o[k]; }; whole('loc', LOCATIONS.length); whole('car', CARS.length); whole('stage', 4000); whole('county', 4000); whole('cam', CAMS.length); whole('v2', 4000); for (const k of ['snd', 'acc', 'pad', 'tc', 'pic', 'keys', 'gfxo', 'countyBy']) if (k in o) { o[k] = { ...obj(o[k]) }; for (const j in o[k]) if (o[k][j] === null || Number.isNaN(o[k][j])) delete o[k][j]; } for (const j in o.gfxo || {}) if (typeof o.gfxo[j] === 'number' && !(o.gfxo[j] >= 0)) delete o.gfxo[j]; for (const k of ['quality', 'time', 'level', 'look', 'renderer', 'units', 'mode']) if (k in o && typeof o[k] !== 'string') delete o[k]; if (o.seed != null && !Number.isFinite(o.seed)) o.seed = null; if (o.fpsCap && !(o.fpsCap >= 20)) o.fpsCap = 0; return o; };
+const S = Object.assign({ renderer: 'webgl', loc: 0, stage: 0, county: 19, seed: null, time: 'auto', car: 0, quality: 'clean', voice: false, sound: true, units: 'kmh', level: 'club', blur: true, cam: 0, look: 'off', mode: '3d', v2: 0 }, mend(store.get('settings', {})));
 { const q = new URLSearchParams(location.search); if (q.has('2d')) S.mode = '2d'; else if (q.has('3d')) S.mode = '3d'; } // links can open either mode: ?2d or ?3d
 const is2D = () => S.mode === '2d';
 // 2D mode has every 3D view, in the same order, followed by the flat ones seen from above
@@ -53,12 +56,15 @@ if ((S.defv || 0) < 2) { S.defv = 2; S.voice = false; if (CARS[S.car]?.cls === '
 // v3: the default stage is the road from the Kanawha River up Hillcrest Drive East in Charleston, WV. Applied once to saved settings too.
 if ((S.defv || 0) < 3) { const i = LOCATIONS.findIndex(l => l.id === 'chs'); if (i >= 0) { S.defv = 3; S.loc = i; S.county = 0; S.stage = 0; S.seed = null; S.countyBy = { ...(S.countyBy || {}), chs: 0 }; store.set('settings', S); } }
 let leaving = false; // a restored save or a reset must not be written over by the page that is closing
+// v4: 4K without effects is what the game starts with. Applied once to saved settings too; the levels are all still there.
+const plain = on => { S.blur = !on; S.glare = on ? 0 : 1; S.pic = { ...(S.pic || {}), v: on ? 0 : 1 }; if (on) S.look = 'off'; };
+if ((S.defv || 0) < 4) { S.defv = 4; if (!matchMedia('(pointer:coarse)').matches) { S.quality = 'clean'; S.gfxo = {}; } if (S.quality === 'clean') plain(true); store.set('settings', S); }
 const saveSettings = () => { if (!leaving) store.set('settings', S); };
 S.acc = { shake: 100, flash: 1, hv: false, cv: 'off', txt: 1, hud: 1, still: matchMedia('(prefers-reduced-motion: reduce)').matches, ...(S.acc || {}) }; S.pic = { b: 100, c: 100, s: 100, v: 1, ...(S.pic || {}) };
-S.pad = { map: {}, dz: 10, sens: 100, trig: 4, swap: false, inv: false, rumble: 1, glyph: 'auto', ...(S.pad || {}) }; S.tc = { mode: 'btn', size: 100, op: 70, left: false, ...(S.tc || {}) }; S.keys = S.keys || {}; S.gfxo = S.gfxo || {};
+S.pad = { map: {}, dz: 10, sens: 100, trig: 4, swap: false, inv: false, rumble: 1, glyph: 'auto', ...(S.pad || {}) }; S.tc = { mode: 'btn', size: 100, op: 70, left: false, ...(S.tc || {}) }; S.keys = S.keys || {}; S.gfxo = S.gfxo || {}; if (!HELP[S.help]) S.help = 'some';
 // film looks (Lemo-Opuscar): off by default, chosen in Settings
 const Looks = window.OpuscarLooks || null;
-function useLook(id) { if (!Looks) return; S.look = Looks.set(id) || 'off'; saveSettings(); }
+function useLook(id) { if (!Looks) return; fresh(); S.look = Looks.set(id) || 'off'; saveSettings(); }
 if (Looks) Looks.set(S.look);
 const isTouch = matchMedia('(pointer:coarse)').matches;
 const timeId = () => S.time !== 'auto' && TIMES[S.time] ? S.time : LOCATIONS[S.loc].time;
@@ -148,11 +154,14 @@ const makeQ = k => ({ ...QUALITY[k], ...(weakGPU && k === 'low' && !S.gfxo.px ? 
 let Q = makeQ(qKey);
 // each level has a budget of pixels; 4K Ultra draws 3840 x 2160 whatever the screen
 const prFor = q => { const want = Math.sqrt(q.px * 1e6 / Math.max(1, innerWidth * innerHeight)); return clamp(q.px > 8 ? want : Math.min(want, devicePixelRatio || 1), 0.4, 4); };
-let prMax = prFor(Q), pr = prMax;
+// what automatic resolution settled on last time is where the next start begins
+if (!(S.resK >= 0.25 && S.resK <= 1)) S.resK = 1;
+let prMax = prFor(Q), pr = S.autoRes !== false ? prMax * S.resK : prMax;
 
 // post-processing graph in TSL: scene (+normals) -> ambient occlusion -> bloom fed by a firefly filter -> grade -> tone map -> FXAA
 const texelU = uniform(new THREE.Vector2(1 / 1280, 1 / 720)), satU = uniform(1.08), vigU = uniform(0.32), tintU = uniform(new THREE.Color(1, 1, 1)), conU = uniform(1.16), userU = uniform(new THREE.Vector3(1, 1, 1)), cvU = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(v => uniform(new THREE.Vector3(...v)));
-let pipeline = null, bloomNode = null; const blurU = uniform(0);
+let pipeline = null, bloomNode = null, aoNode = null, freshUntil = 0; const fresh = (ms = 1500) => { freshUntil = performance.now() + ms; }; // while paused the picture is only drawn again when something changed
+ const blurU = uniform(0);
 function clean(tex) {
   // isolated super-bright pixels (sun glints, specular sparkles) would bloom into squares: pull them down to their neighbours
   const f = o => min(tex.sample(screenUV.add(texelU.mul(vec2(o[0], o[1])))).rgb, vec3(64));
@@ -163,8 +172,10 @@ function clean(tex) {
 // the sky is much brighter at midday: keep image-based light and the bloom threshold in proportion
 const TOD_ENV = { morning: 0.45, noon: 0.22, sunset: 0.6, night: 1.0 }, TOD_BLOOM = { morning: 4.5, noon: 7, sunset: 3.5, night: 1.8 };
 function bloomThreshold() { const tk = timeKey(); return (TOD_BLOOM[tk] ?? 2) * (LOCATIONS[S.loc].overcast ? 1.4 : 1); }
+// the library only frees the last sheet of the picture: the scene, glow, shade and smoothing sheets are given back here
+function freePipeline() { if (!pipeline) return; const seen = new Set(); try { pipeline.outputNode.traverse(n => { if (seen.has(n)) return; seen.add(n); if (n.isPassNode || n.isRTTNode || n === bloomNode || n._aoRenderTarget || n._renderTargetBright) n.dispose(); }); if (aoNode) aoNode.dispose(); } catch (e) { console.warn('picture not freed', e); } pipeline.dispose(); pipeline = null; aoNode = null; }
 function makePipeline() {
-  if (pipeline) pipeline.dispose();
+  freePipeline(); fresh();
   renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight);
   texelU.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr));
   const useAO = Q.ao && !is2D(); // ambient occlusion is for the 3D picture
@@ -178,7 +189,7 @@ function makePipeline() {
   }
   if (useAO) {
     const aoPass = ao(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
-    aoPass.resolutionScale = Q.aoScale; aoPass.radius.value = 1.1; aoPass.thickness.value = 1.5; aoPass.samples.value = 12;
+    aoNode = aoPass; aoPass.resolutionScale = Q.aoScale; aoPass.radius.value = 1.1; aoPass.thickness.value = 1.5; aoPass.samples.value = 12;
     // contact shade matters near the car; far away it only speckles the hillsides, so it fades out with distance
     const near = float(1).sub(smoothstep(160, 420, scenePass.getViewZNode().negate()));
     c = c.mul(mix(float(1), aoPass.getTextureNode().sample(screenUV).r, near.mul(0.85)));
@@ -226,6 +237,7 @@ setupShadow();
 let nightLevel = 0;
 
 function applyAtmosphere() {
+  fresh();
   const wx = wxNow(), loc0 = LOCATIONS[S.loc], tk = timeKey(), T = todNow(), plan = LIGHT[loc0.id] || {}, own = S.time === 'auto', D = Math.PI / 180;
   const loc = { ...loc0, overcast: loc0.overcast || !!wx.overcast, fog: loc0.fog * (wx.fog || 1), clouds: wx.clouds ?? (own ? plan.cloud : loc0.clouds) };
   snowfall.points.visible = !!(loc0.snowfall || wx.snow); rain.points.visible = !!wx.rain && !isFlat(); rain.amount.value = wx.rain || 0;
@@ -276,8 +288,7 @@ function applyAtmosphere() {
   stars.visible = tk === 'night' && !isFlat();
   world.nightU.value = tk === 'night' ? 1 : tk === 'sunset' ? 0.35 : 0;
   nightLevel = tk === 'night' ? 1 : T.el < 0 ? 0.7 : tk === 'sunset' ? 0.25 : wx.snow > 0.8 || wx.rain > 0.8 ? 0.6 : 0;
-  if (envRT) envRT.dispose();
-  envRT = pmrem.fromScene(envScene, 0.04, 1, 3000);
+  envRT = pmrem.fromScene(envScene, 0.04, 1, 3000, envRT ? { renderTarget: envRT } : {}); // drawn into the same sheet every time: a new one left 36 drawing surfaces behind
   scene.environment = envRT.texture;
   scene.environmentIntensity = (TOD_ENV[tk] ?? 0.5) * 0.85 * (loc.overcast ? 0.45 : 1) // under cloud the light comes from the hemisphere light: a bright grey sky mirrored in the ground washed every colour out
      * (loc.surface === 'snow' && tk !== 'night' ? 0.8 : 1) * (Q.refl ?? 1);
@@ -314,7 +325,7 @@ let carDef, carCls, carMesh, veh, carIdx = 0, ghostMesh = null, ghostDefIdx = -1
 const headL = [new THREE.SpotLight(0xfff1dc, 0, 180, 0.42, 0.55, 1.5), new THREE.SpotLight(0xfff1dc, 0, 180, 0.42, 0.55, 1.5), new THREE.SpotLight(0xfff6ea, 0, 140, 0.95, 0.7, 1.5)];
 headL[0].castShadow = true; headL[0].shadow.mapSize.set(512, 512); headL[0].shadow.bias = -0.0008;
 function disposeObj(o) {
-  o.traverse(c => { if (c.userData.keep) return; if (c.geometry) c.geometry.dispose(); if (c.material) { const ms = Array.isArray(c.material) ? c.material : [c.material]; ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
+  o.traverse(c => { if (c.userData.keep) { if (c.material && c.material.userData.own) c.material.dispose(); return; } /* a loaded model's shape and pictures are shared; its paint is not */ if (c.geometry) c.geometry.dispose(); if (c.material) { const ms = Array.isArray(c.material) ? c.material : [c.material]; ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
 }
 let lightsSet = null; // null: automatic
 let cutOn = false, dashT = 0;
@@ -364,7 +375,7 @@ async function spawnCar() {
     l.target.position.set(x * 0.6, k === 2 ? -1.6 : -1.2, d.frontZ + 30);
     carMesh.root.add(l, l.target);
   });
-  updateHeadlights(); cutOn = false; setStuds(); mudSetup();
+  updateHeadlights(); cutOn = false; setStuds(); mudSetup(); trimModels([def.model, ghostDefIdx >= 0 && CARS[ghostDefIdx] ? CARS[ghostDefIdx].model : null]);
   if (world.T) placeAtStart();
 }
 // mud (or slush) that builds up on the bodywork over a stage: the paint fades towards the colour of the road
@@ -376,7 +387,7 @@ function mudSetup() {
   mud = { level: 0, mats: [] }; const seen = new Set();
   carMesh.root.traverse((o) => { const m = o.material; if (!o.isMesh || !m || Array.isArray(m) || seen.has(m) || !m.color) return; seen.add(m);
     if (m.transparent || m.userData.clean || m === carMesh.headMat || m === carMesh.tailMat || (m.emissiveIntensity > 0.3) || (m.metalness > 0.8 && m.roughness < 0.25)) return; // not the glass, lights or chrome
-    o.material = m.clone(); o.material.emissiveNode = rimNode(m); seen.add(o.material); mud.mats.push({ m: o.material, base: o.material.color.clone() }); });
+    o.material = m.clone(); o.material.userData.own = true; o.material.emissiveNode = rimNode(m); seen.add(o.material); mud.mats.push({ m: o.material, base: o.material.color.clone() }); });
 }
 const _mudC = new THREE.Color();
 function mudTick(dt) {
@@ -435,6 +446,7 @@ function useReal(prev) {
 }
 const isWVI = () => LOCATIONS[S.loc].real === 'interstate';
 let WVI = null; const wviCache = new Map();
+const keepFew = (map, k, v, n) => { map.set(k, v); while (map.size > n) map.delete(map.keys().next().value); };
 async function loadWVIndex() {
   for (const d of [...new Set(LOCATIONS.filter(l => l.real === true).map(l => l.dir || 'wv'))]) { try { const r = await fetch(`data/${d}/index.json`); if (r.ok) REAL[d] = await r.json(); } catch (e) { /* that state is missing */ } }
   useReal();
@@ -444,13 +456,13 @@ const decodeRoute = r => { if (!r.pts) { const d = r.d, pts = []; let x = d[0], 
 async function wviStage() {
   const f = WVI[S.stage].file;
   let r = wviCache.get(f);
-  if (!r) { r = await (await fetch('data/wvi/' + f)).json(); wviCache.set(f, r); }
+  if (!r) { r = await (await fetch('data/wvi/' + f)).json(); keepFew(wviCache, f, r, 4); }
   return decodeRoute(r);
 }
 async function wvStage() {
   const c = WV[S.county], key = realDir() + '/' + c.file;
   let recs = wvCache.get(key);
-  if (!recs) { recs = await (await fetch('data/' + key)).json(); wvCache.set(key, recs); }
+  if (!recs) { recs = await (await fetch('data/' + key)).json(); keepFew(wvCache, key, recs, 5); }
   const r = recs[S.stage] || recs[0];
   if (!r.pts) { const d = r.d, pts = []; let x = d[0], z = d[1]; pts.push([x / 10, z / 10]); for (let k = 2; k < d.length; k += 2) { x += d[k]; z += d[k + 1]; pts.push([x / 10, z / 10]); } r.pts = pts; }
   return r;
@@ -458,9 +470,20 @@ async function wvStage() {
 const stageSeed = () => isWVI() ? (hashStr('wvi:' + S.stage) % 90000) + 10000 : isWV() ? (hashStr(realKey() + ':' + S.county + ':' + S.stage) % 90000) + 10000 : S.seed != null ? S.seed : (hashStr(LOCATIONS[S.loc].id + ':' + S.stage) % 90000) + 10000;
 const stageName = () => isWVI() ? (WVI ? WVI[S.stage]?.name ?? '' : 'Interstate') : isWV() ? (WV ? `${WV[S.county].county}: ${WV[S.county].stages[S.stage]?.name ?? ''}` : LOCATIONS[S.loc].name) : S.seed != null ? `Stage ${S.seed}` : LOCATIONS[S.loc].stages[S.stage];
 const stageKey = () => isWVI() ? `wvi-${S.stage}` : isWV() ? `${realKey()}-${S.county}-${S.stage}` : LOCATIONS[S.loc].id + '-' + stageSeed();
-let building = false, pending = false;
+let building = false, pending = false, loadFails = 0;
+// a stage that cannot be built is tried once more, then the first stage of Finland is loaded, and only then is the player asked
 async function loadStage() {
   if (building) { pending = true; return; }
+  try { await buildStage(); loadFails = 0; }
+  catch (e) {
+    console.warn('the stage could not be built', e); building = false; pending = false; loadFails++;
+    if (loadFails === 1) return loadStage();
+    if (loadFails === 2) { S.loc = 0; S.stage = 0; S.seed = null; if (champ) leaveChamp(); renderMenu(); return loadStage(); }
+    $('gen').hidden = true; $('goBtn').disabled = false; if (carMesh) carMesh.root.visible = true;
+    ask('This stage did not load', 'The game could not build the road. Try again, or start the page afresh; your times and season are kept.', 'Try again', 'Reload the page', () => { loadFails = 0; loadStage(); }, () => location.reload());
+  }
+}
+async function buildStage() {
   const mid = race && ['race', 'countdown', 'finished'].includes(state) ? { i: carIdx, t: rec.length } : null; // a graphics change in the middle of a stage
   building = true; $('goBtn').disabled = true; $('gen').hidden = false; if (carMesh) carMesh.root.visible = false;
   let loc = LOCATIONS[S.loc], route = null;
@@ -484,7 +507,7 @@ async function loadStage() {
   // settings changes held back during the last stage happen now, behind the loading screen
   if (pendingStep) { pendingStep = false; stepDown(); }
   if (S.quality === 'auto' && state !== 'boot') { const L = ['low', 'medium', 'high', 'ultra'], i = L.indexOf(qKey); if (!slowStage && goodSecs >= 45 && pr >= prMax - 0.01 && i >= 0 && i < (isTouch || weakGPU ? 1 : 2) && S.autoTop !== qKey) { S.autoAt = L[i + 1]; autoNext = true; } else if (slowStage && pr <= 0.75 * prMax && i > 0) { S.autoAt = S.autoTop = L[i - 1]; autoNext = true; } }
-  if (S.autoRes !== false) if (slowStage && pr > 0.7) { pr = Math.max(0.7, +(pr - 0.1).toFixed(2)); applyPR(); } else if (!slowStage && goodSecs >= 20 && pr < prMax) { pr = Math.min(prMax, +(pr + 0.1).toFixed(2)); applyPR(); } goodSecs = 0; sinceRes = 99; slowStage = false;
+  if (S.autoRes !== false) if (slowStage) fewer(); else if (goodSecs >= 20 && pr < prMax) { pr = Math.min(prMax, pr + prMax * 0.08); S.resK = pr / prMax; applyPR(); } goodSecs = 0; sinceRes = 99; slowStage = false;
   // the drone and the people, animals and props along the road are compiled now too, so nothing stalls when they first appear
   if (window.RallyLife && !life) { life = window.RallyLife.create(THREE, scene); window.__apexLife = life; }
   if (life) { const p = camera.position, d = _v1.set(0, 0, -6).applyQuaternion(camera.quaternion); life.warm(p.x + d.x, p.y + d.y, p.z + d.z); }
@@ -543,7 +566,8 @@ const input = {
     if (digital !== 0) this.analog = false; else if (this.analog && !ga && !gs && !pads.length && !t.slide) gs = 0;
     if (this.analog) this.steer += (gs - this.steer) * Math.min(1, dt * 20);
     else {
-      const target = digital, rate = target === 0 ? 7 : (Math.sign(target) !== Math.sign(this.steer) ? 9 : 4.2);
+      const quick = veh ? 1 - (HELP[S.help] || HELP.some).keys * clamp((Math.abs(veh.speed) - 9) / 24, 0, 1) : 1; // keys go over more gently at speed
+      const target = digital, rate = target === 0 ? 7 : (Math.sign(target) !== Math.sign(this.steer) ? 9 : 4.2 * quick);
       this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
     }
     const thrT = Math.max(up ? 1 : 0, gt), brkT = Math.max(down ? 1 : 0, gb);
@@ -799,7 +823,7 @@ const rig = {
 let testLook = null; // test hook: point the camera along a direction
 let state = 'boot', booted = false, paused = false, photo = false, hudOff = false;
 let oobT = 0, flyT = 0, lastFly = '', race = null, rec = [], recT = 0, ghost = null, replay = null, cdT = 0, noteIdx = 0, finT = 0, flipT = 0, lastBeep = 0;
-const DT = 1 / 240;
+const DT = 1 / 240, REC_MAX = 11 * 20 * 60 * 15; // a run is recorded for up to 15 minutes
 let acc = 0, clockT = 0;
 // render interpolation: physics runs at a fixed 240 Hz, the screen at whatever the display does (60, 120, 144...).
 // Each frame shows the car where it is between the last two physics steps, so it moves the same distance every
@@ -821,11 +845,20 @@ const fmtD = d => (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2);
 
 function showMsg(html, ms = 1200) { const el = $('hMsg'); el.innerHTML = html; clearTimeout(showMsg.t); if (ms) showMsg.t = setTimeout(() => { el.innerHTML = ''; }, ms); }
 
-function bestFor(key) { return store.get('best.' + key, null); }
+// a damaged best time or ghost is left out instead of breaking the stage
+function bestFor(key) {
+  const b = store.get('best.' + key, null); if (!b || typeof b !== 'object' || !(b.t > 0) || !Number.isFinite(b.t)) return null;
+  if (b.g && !(Array.isArray(b.g) && b.g.length >= 22 && b.g.length % 11 === 0 && b.g.every(Number.isFinite) && CARS[b.car])) b.g = null;
+  if (b.splits && !Array.isArray(b.splits)) b.splits = null; return b;
+}
+const seasonNow = () => { const v = store.get('season', null); if (!v) return null; try { if (v.done || (CARS[v.car] && Array.isArray(v.rounds) && Array.isArray(v.results) && v.rally && v.rounds.every(r => LOCATIONS.some(l => l.id === r.loc)) && stageOf(v))) { if (v.done) pointsTable(v); return v; } } catch (e) { /* damaged */ } store.set('season', null); return null; };
+const GHOSTS = 8; // ghosts are the big part of a save, and every game on the site shares the same few megabytes
 function saveBest(key, data) {
-  const list = store.get('ghostKeys', []).filter(k => k !== key); list.push(key);
-  while (list.length > 14) { const old = list.shift(); try { localStorage.removeItem('apexrally.best.' + old); } catch (e) {} }
-  if (!store.set('best.' + key, data)) { data.g = null; store.set('best.' + key, data); }
+  const had = store.get('ghostKeys', []), list = (Array.isArray(had) ? had : []).filter(k => k !== key); list.push(key);
+  // the oldest ghosts go; the times themselves always stay
+  const drop = () => { const old = list.shift(), b = store.get('best.' + old, null); if (b && b.g) { b.g = null; store.set('best.' + old, b); } };
+  while (list.length > GHOSTS) drop();
+  while (!store.set('best.' + key, data)) { if (list.length > 1) drop(); else if (data.g) data.g = null; else break; }
   store.set('ghostKeys', list);
 }
 
@@ -836,16 +869,16 @@ const board = (rows, val) => `<table class="board">${rows.map(r => `<tr class="$
 const timeBoard = (rows) => board(rows, r => r.p === 1 ? fmt(r.t) : '+' + (r.t - rows[0].t).toFixed(2));
 const stageRows = (t) => order([...field.list.map(d => ({ id: d.id, name: d.name, nat: d.nat, t: d.time })), { id: 'me', name: 'You', nat: '', t }]);
 function renderChamp() {
-  const sv = store.get('season', null), C = $('champBody'); if (!C) return;
+  const sv = seasonNow(), C = $('champBody'); if (!C) return;
   const seg = (id, val, opts) => `<div class="chips" id="${id}">${opts.map(([v, l]) => `<button class="chip${v === val ? ' on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
   if (!sv) { S.season = CUPS[S.season] ? S.season : 'sprint'; C.innerHTML = `<div class="lbl">Length</div>${seg('chLen', S.season, Object.entries(CUPS).map(([k, v]) => [k, `${v.name} · ${v.note}`]))}<div class="lbl">Rivals</div>${seg('chLvl', LEVELS[S.level] ? S.level : 'club', Object.entries(LEVELS).map(([k, v]) => [k, v.name]))}<div class="lbl">Your car</div><p class="hint"><b>${esc(CARS[S.car].name)}</b> (${esc(CLASSES[CARS[S.car].cls].name)}). Pick another under Car first; you keep it all season and your rivals drive the same class.</p><p class="hint">Times add up over each rally. The ten quickest score 25, 18, 15, 12, 10, 8, 6, 4, 2 and 1 points. Your place is saved after every stage.</p>`; return; }
   const nx = !sv.done && stageOf(sv), pt = pointsTable(sv);
   C.innerHTML = `<div class="lbl">${sv.done ? 'Final standings' : 'Rounds'}</div><ol class="rounds">${sv.rounds.map((r, i) => { const l = LOCATIONS.find(x => x.id === r.loc), done = sv.results[i]; return `<li class="${i === sv.round && !sv.done ? 'now' : ''}"><b>${esc(l.name)}</b><span>${done ? 'P' + done.p : i === sv.round ? `Stage ${sv.stage + 1} of ${r.n} next` : ''}</span></li>`; }).join('')}</ol>${Object.keys(sv.rally).length ? `<div class="lbl">This rally so far</div>${timeBoard(rallyTable(sv))}` : ''}<div class="lbl">Championship</div>${board(pt, r => r.pts + ' pts')}<div class="chips" style="margin-top:12px"><button class="chip" id="chDrop">${sv.done ? 'Start a new season' : 'Abandon this season'}</button></div>`;
 }
 const champTab = () => $('tabs').querySelector('[data-tab="champ"]').classList.contains('on');
-function goLabel() { const sv = store.get('season', null); $('goBtn').textContent = !champTab() ? 'Start stage' : !sv ? 'Start season' : sv.done ? 'New season' : 'Drive ' + LOCATIONS.find(x => x.id === sv.rounds[sv.round].loc).name; }
+function goLabel() { const sv = seasonNow(); $('goBtn').textContent = !champTab() ? 'Start stage' : !sv ? 'Start season' : sv.done ? 'New season' : 'Drive ' + LOCATIONS.find(x => x.id === sv.rounds[sv.round].loc).name; }
 async function champGo() {
-  let sv = store.get('season', null);
+  let sv = seasonNow();
   if (sv && sv.done) { store.set('season', null); renderChamp(); goLabel(); return; }
   if (!sv) { sv = newSeason(S.season || 'sprint', LEVELS[S.level] ? S.level : 'club', S.car); store.set('season', sv); }
   const st = stageOf(sv); if (!prevPick) prevPick = { loc: S.loc, stage: S.stage, seed: S.seed, time: S.time, car: S.car };
@@ -853,6 +886,7 @@ async function champGo() {
   $('results').hidden = true; $('menu').hidden = true;
   if (S.car !== sv.car && CARS[sv.car]) { S.car = sv.car; await spawnCar(); }
   await loadStage(); while (building) await new Promise(r => setTimeout(r, 60));
+  if (!champ || !$('ask').hidden) { $('menu').hidden = false; return; }
   startRace();
 }
 function leaveChamp() { champ = null; champLast = null; if (!prevPick) return; const c = S.car, p = prevPick; prevPick = null; Object.assign(S, p); saveSettings(); if (c !== S.car) spawnCar(); useReal(-1); scheduleLoad(); }
@@ -898,12 +932,12 @@ function finishRace() {
   audio.beep(1320, 0.4);
   showMsg(`${fmt(total)}<small>FLYING FINISH</small>`, 2400);
   const key = stageKey(), best = bestFor(key);
-  const isBest = !best || total < best.t;
+  const isBest = !best || total < best.t, whole = rec.length < REC_MAX;
   race.total = total; race.best = best; race.isBest = isBest;
   if (isBest) {
     const g = [];
     for (let k = 0; k < rec.length; k += 11 * 2) for (let j = 0; j < 11; j++) g.push(Math.round(rec[k + j] * 100) / 100);
-    saveBest(key, { t: total, splits: race.splits, car: S.car, g, rate: 10 });
+    saveBest(key, { t: total, splits: race.splits, car: S.car, g: whole ? g : null, rate: 10 });
   }
   champLast = null; if (champ && field) { champLast = record(champ, field, total); champLast.points = pointsTable(champ); store.set('season', champ); }
   setTimeout(showResults, 2600);
@@ -934,8 +968,10 @@ function showResults() {
 }
 const spdText = v => S.units === 'mph' ? Math.round(v * 2.237) + ' mph' : Math.round(v * 3.6) + ' km/h';
 
+let resetAt = -9; // put back again within two seconds: something is wrong with the spot, so the car goes a little further on and no more time is added
 function resetCar(pen = 5) {
-  const i = clamp(world.nearestIdx(veh.pos.x, veh.pos.z, carIdx, 60), 2, world.n - 3);
+  const again = pen && clockT - resetAt < 2; if (pen) resetAt = clockT; if (again) pen = 0;
+  const i = clamp(world.nearestIdx(veh.pos.x, veh.pos.z, carIdx, 60) + (again ? 8 : 0), 2, world.n - 3);
   const h = world.HD[i];
   restorePhysics(); ip.on = false;
   veh.place(world.X[i], world.Y[i] + veh.dims.cogH + 0.35, world.Z[i], h, true);
@@ -969,12 +1005,13 @@ function setPaused(p) {
   if (!['race', 'countdown', 'finished'].includes(state)) return;
   if (!p && building) return; // the stage is being rebuilt after a graphics change
   if (pauseSet) pauseSettings(false);
-  paused = p; $('pause').hidden = !p;
+  paused = p; $('pause').hidden = !p; fresh();
   if (p) { $('pauseSub').textContent = `${stageName()} · ${fmt(race.t + race.pen)}`; syncChips(); audio.stopVoice(); }
   photo = false; $('photoHint').hidden = true; promptKey = ''; if (p) { if (dev === 'pad' || dev === 'kbd') padSetFocus($('pResume')); } else padSetFocus(null);
 }
 
 function setCam(i) {
+  fresh();
   if (is2D()) {
     const was = isFlat(), n = ALL2D.length;
     S.v2 = (i + n) % n; saveSettings();
@@ -1281,6 +1318,7 @@ function wheelFx(dt, replaying) {
 }
 
 // ---------------- main loop ----------------
+const was = {}, put = (id, v) => { v = String(v); const e = $(id); if (was[id] !== v || e.textContent !== v) e.textContent = was[id] = v; }, tint = (id, c) => { if (was['c' + id] !== c) $(id).style.color = was['c' + id] = c; };
 let last = performance.now(), ftAcc = 0, ftN = 0, adaptT = 0, goodSecs = 0, hudT = 0;
 const steerIn = { steer: 0, throttle: 0, brake: 0, hb: false, hold: false };
 
@@ -1299,13 +1337,21 @@ function drawCars() {
 }
 
 let manual = false, menuV = [8.2, 0.7, 0.9, 46];
+const sound = v => { const { pos: p, vel: u, ang: a, q } = v; return Number.isFinite(p.x + p.y + p.z + u.x + u.y + u.z + a.x + a.y + a.z + q.x + q.y + q.z + q.w + v.steerAngle); };
+// the frame limit keeps to a timetable. Waiting "long enough since the last picture" gave 48 pictures a second for 60 on a 144 Hz screen.
+const pacer = () => { let next = 0; return (now, cap) => { if (!cap) return true; const d = 1000 / cap; if (now < next - 0.5) return false; next = now - next > d ? now + d : next + d; return true; }; }, due = pacer();
+window.__pace = (hz, cap) => { const p = pacer(); let n = 0; for (let i = 1; i <= hz * 4; i++) if (p(i * 1000 / hz, cap)) n++; return n / 4; }; // for tools/audit.py
+let lastDrawn = 0;
 function frame(now) {
-  if (S.fpsCap && now - last < 1000 / S.fpsCap - 1.5) return;
+  // the menus never need more than 60 pictures a second
+  if (!due(now, state === 'menu' || state === 'results' ? Math.min(S.fpsCap || 60, 60) : S.fpsCap)) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   // one frame at a time on the graphics card: while the last one is still being drawn, this one only moves the game on.
   // Without this a slow graphics chip queues frames up until the browser stops for about a second to catch up.
   if (gpuBusy && now - gpuBusy > 400) gpuBusy = 0;
-  if (!manual) tick(dt, !gpuBusy);
+  if (manual) return;
+  const rest = paused && !photo && now > freshUntil && now - lastDrawn < 1000; if (!rest) lastDrawn = now;
+  tick(dt, !gpuBusy && !rest);
 }
 let gpuBusy = 0;
 function tick(dt, draw) {
@@ -1336,11 +1382,13 @@ function tick(dt, draw) {
     else if (state === 'finished' || state === 'results') { steerIn.steer = 0; steerIn.throttle = 0; steerIn.brake = 0.35; steerIn.hb = false; }
     else { steerIn.steer = 0; steerIn.throttle = 0; steerIn.brake = 1; steerIn.hb = true; }
     restorePhysics();
+    if (!sound(veh)) { carIdx = clamp(carIdx || 0, 2, world.n - 3); veh.pos.set(world.X[carIdx], world.Y[carIdx] + 1, world.Z[carIdx]); veh.q.identity(); veh.vel.set(0, 0, 0); veh.ang.set(0, 0, 0); veh.steerAngle = 0; rig.init = false; rig.turn = rig.push = 0; rig.lastSp = undefined; camera.fov = 58; if (state === 'menu') placeAtStart(); else resetCar(0); }
     carIdx = world.nearestIdx(veh.pos.x, veh.pos.z, carIdx, 40);
     const gy = world.height(veh.pos.x, veh.pos.z);
-    if (!Number.isFinite(veh.pos.y + veh.vel.y + veh.ang.y) || veh.pos.y < gy - 3 || veh.pos.y > gy + 80) {
+    if ( veh.pos.y < gy - 3 || veh.pos.y > gy + 80) {
       if (state === 'menu') placeAtStart(); else resetCar(state === 'race' ? 5 : 0);
     }
+    if (state === 'race' && !tyreT) help(veh, steerIn, dt, S.help);
     veh.prepare(dt, steerIn, world, carIdx);
     acc += dt;
     let steps = 0;
@@ -1367,7 +1415,7 @@ function tick(dt, draw) {
       const s = world.along(veh.pos.x, veh.pos.z, carIdx);
       if (Math.abs(s - race.s) < 30) race.s = Math.max(race.s, s);
       recT += dt;
-      while (recT >= 0.05) { recT -= 0.05; rec.push(race.t, veh.pos.x, veh.pos.y, veh.pos.z, veh.q.x, veh.q.y, veh.q.z, veh.q.w, veh.steerAngle, veh.speed, race.s); }
+      while (recT >= 0.05) { recT -= 0.05; if (rec.length < REC_MAX) rec.push(race.t, veh.pos.x, veh.pos.y, veh.pos.z, veh.q.x, veh.q.y, veh.q.z, veh.q.w, veh.steerAngle, veh.speed, race.s); }
       for (let k = race.splits.length; k < world.splits.length; k++) {
         if (race.s >= world.splits[k]) {
           const t = race.t + race.pen; race.splits.push(t);
@@ -1465,24 +1513,21 @@ function tick(dt, draw) {
   // HUD
   if (!$('hud').hidden) {
     const sp = Math.abs(veh.speed), t = race ? race.t + race.pen : 0;
-    $('hTime').textContent = fmt(t);
-    $('hSpd').textContent = S.units === 'mph' ? Math.round(sp * 2.237) : Math.round(sp * 3.6);
-    $('hGear').textContent = veh.gear === -1 ? 'R' : veh.gear;
+    put('hTime', fmt(t)); put('hSpd', S.units === 'mph' ? Math.round(sp * 2.237) : Math.round(sp * 3.6)); put('hGear', veh.gear === -1 ? 'R' : veh.gear);
     const rp = clamp((veh.rpm - 900) / (veh.redline - 900), 0, 1);
-    const arc = $('hRpmArc'); arc.style.strokeDashoffset = 100 - rp * 100;
+    const dash = Math.round(100 - rp * 100); if (dash !== was.dash) $('hRpmArc').style.strokeDashoffset = was.dash = dash;
     // shift lights: green, then amber, then red; all red at the limiter
     const lit = Math.round(rp * 10), cells = $('hShift').children;
-    for (let k = 0; k < 10; k++) cells[k].className = rp > 0.96 ? 'r' : k < lit ? (k < 5 ? 'g' : k < 8 ? 'a' : 'r') : '';
-    if (race) $('hBar').style.width = clamp((race.s - world.startS) / (world.finishS - world.startS) * 100, 0, 100) + '%';
+    for (let k = 0; k < 10; k++) { const c = rp > 0.96 ? 'r' : k < lit ? (k < 5 ? 'g' : k < 8 ? 'a' : 'r') : ''; if (cells[k].className !== c) cells[k].className = c; }
+    if (race) { const w = clamp((race.s - world.startS) / (world.finishS - world.startS) * 100, 0, 100).toFixed(1); if (w !== was.bar) $('hBar').style.width = (was.bar = w) + '%'; }
     hudT += dt;
     if (hudT > 0.1) {
       const col = t => t < 0.45 ? '#5aa9ff' : t < 0.55 ? '#8fd0ff' : t <= 0.9 ? '#3fd07a' : t < 1.05 ? '#ffb000' : '#ff4b4b';
-      for (let k = 0; k < 4; k++) $('hT' + k).setAttribute('fill', col(veh.wheels[k].temp - veh.wheels[k].tempOff));
+      for (let k = 0; k < 4; k++) { const c = col(veh.wheels[k].temp - veh.wheels[k].tempOff); if (was['t' + k] !== c) $('hT' + k).setAttribute('fill', was['t' + k] = c); }
       const bt = Math.max(veh.brakeT[0], veh.brakeT[1]);
-      $('hBrk').textContent = veh.fade < 0.97 ? 'Brakes fading' : bt > 0.45 ? 'Brakes hot' : 'Brakes OK';
-      $('hBrk').style.color = veh.fade < 0.97 ? 'var(--bad)' : bt > 0.45 ? '#ffb000' : '';
-      $('hDmg').textContent = veh.damage > 0.005 ? `Damage ${Math.round(veh.damage * 100)}%` : 'No damage';
-      $('hDmg').style.color = veh.damage > 0.1 ? 'var(--bad)' : '';
+      put('hBrk', veh.fade < 0.97 ? 'Brakes fading' : bt > 0.45 ? 'Brakes hot' : 'Brakes OK');
+      tint('hBrk', veh.fade < 0.97 ? 'var(--bad)' : bt > 0.45 ? '#ffb000' : '');
+      put('hDmg', veh.damage > 0.005 ? `Damage ${Math.round(veh.damage * 100)}%` : 'No damage'); tint('hDmg', veh.damage > 0.1 ? 'var(--bad)' : '');
     }
     if (hudT > 0.1 && mini) { hudT = 0; const [a, b] = mini.f(veh.pos.x, veh.pos.z); const c = $('hMiniC'); c.setAttribute('cx', a); c.setAttribute('cy', b); if (ghost && ghostMesh.root.visible) { const [ga, gb] = mini.f(ghostMesh.root.position.x, ghostMesh.root.position.z); $('hMiniG').setAttribute('cx', ga); $('hMiniG').setAttribute('cy', gb); } else $('hMiniG').setAttribute('cx', -20); }
   }
@@ -1499,7 +1544,7 @@ function tick(dt, draw) {
     const avg = ftAcc / ftN; ftAcc = 0; ftN = 0; adaptT = 0;
     fpsNow = Math.round(1 / avg);
     if ($('hFps')) $('hFps').textContent = `${fpsNow} fps · ${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2'} · ${Math.round(pr * 100)}% res · ${Q.label}${autoSteps ? ' (auto-lowered)' : ''}`;
-    if (avg > 1 / 40 && pr <= 0.65 && S.quality === 'auto' && state !== 'menu') { if (++slowSecs >= 2) { slowSecs = 0; if (['race', 'countdown', 'finished'].includes(state)) pendingStep = true; else stepDown(); } } else slowSecs = 0; // a lighter tier rebuilds the shaders: wait for the next stage
+    if (avg > 1 / 40 && pr <= 0.65 * Math.min(1, prMax) && S.quality === 'auto' && state !== 'menu') { if (++slowSecs >= 2) { slowSecs = 0; if (['race', 'countdown', 'finished'].includes(state)) pendingStep = true; else stepDown(); } } else slowSecs = 0; // a lighter tier rebuilds the shaders: wait for the next stage
     // resolution: every change reallocates the render targets (a hitch) and visibly pumps sharpness, so change
     // only after two slow seconds in a row, climb back only after eight good ones, and never straight after a drop
     sinceRes++;
@@ -1507,13 +1552,17 @@ function tick(dt, draw) {
     // pumping up and down (each change is a hitch); it climbs back between stages, while the next one loads
     // the resolution is never changed in the middle of a stage: on a slow machine that was a black frame and up to a second's freeze.
     // a slow stage is remembered, and the next one loads a step lower (and a fast one a step higher)
-    if (avg > 1 / 50 && state !== 'menu' && document.visibilityState === 'visible' && !manual) { if (++slowRes >= 3) { slowStage = true; slowRes = 0; goodSecs = 0; } }
+    if (state === 'menu') settle++; else settle = 0;
+    if (avg > 1 / 50 && document.visibilityState === 'visible' && !manual && !paused && (state !== 'menu' || settle > 3)) { slowFps = Math.min(slowFps, 1 / avg); if (++slowRes >= 3) { slowRes = 0; goodSecs = 0; if (state === 'menu') { settle = 0; if (S.autoRes !== false) fewer(); } else slowStage = true; } } // in the menu it is put right at once, before the first stage
     else if (avg < 1 / 58) { slowRes = 0; goodSecs++; }
     else { slowRes = 0; goodSecs = Math.max(0, goodSecs - 2); }
   }
 }
 
 let autoNext = false; let fpsNow = 0, slowSecs = 0, autoSteps = 0, slowRes = 0, sinceRes = 99, pendingStep = false, slowStage = false;
+// a slow picture gets as many pixels as the graphics chip showed it can draw, in one step
+let slowFps = 60, settle = 0;
+function fewer() { const k = clamp(Math.sqrt(slowFps / 60), 0.5, 0.93); pr = Math.max(prMax * 0.25, 0.45, pr * k); pr = Math.min(pr, prMax); S.resK = clamp(pr / prMax, 0.25, 1); slowFps = 60; saveSettings(); applyPR(); fresh(); }
 function stepDown() {
   if (Q.ao) { Q.ao = false; Q.fxaa = true; Q.msaa = 0; makePipeline(); }
   else if (Q.bloom) { Q.bloom = false; makePipeline(); }
@@ -1543,8 +1592,8 @@ renderer.domElement.addEventListener('wheel', e => { if (!photo) return; e.preve
 // ---------------- menu ----------------
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let setTab = 'gfx', camGroup = null;
-const SETS = makeSettings({ S, store, LEVELS, TIMES, Q: () => Q, ...{
-  override: (o, build) => { Object.assign(S.gfxo, o); refreshQ(build); }, setQuality: k => { S.quality = k; S.gfxo = {}; S.autoAt = null; refreshQ(true); }, resetGfx: () => { S.gfxo = {}; S.pic = { b: 100, c: 100, s: 100, v: 1 }; S.glare = 1; S.wxK = 1; S.blur = true; S.fpsCap = 0; useLook('off'); grade(); refreshQ(true); },
+const SETS = makeSettings({ S, store, LEVELS, TIMES, HELP, Q: () => Q, ...{
+  override: (o, build) => { Object.assign(S.gfxo, o); refreshQ(build); }, setQuality: k => { if (k === 'clean' || S.quality === 'clean') { plain(k === 'clean'); if (S.look === 'off') useLook('off'); grade(); window.RallyGlare = S.glare; } S.quality = k; S.gfxo = {}; S.autoAt = null; S.resK = 1; refreshQ(true); }, resetGfx: () => { S.gfxo = {}; S.pic = { b: 100, c: 100, s: 100, v: 1 }; plain(S.quality === 'clean'); S.wxK = 1; S.fpsCap = 0; S.resK = 1; useLook('off'); grade(); refreshQ(true); },
   setTime: v => { S.time = v; if (!world.T) return; applyAtmosphere(); if (groundKey() !== stageGround) { if (state === 'menu') scheduleLoad(); else showMsg('<small>GROUND AND GRIP CHANGE ON THE NEXT STAGE</small>', 1800); } },
   setMode: v => { if (!building) setMode(v); }, setLite: async v => { S.liteCars = v; saveSettings(); await spawnCar(); }, voice: () => { audio.voice = S.voice; audio.setMuted(!S.sound); if (!S.voice) audio.stopVoice(); }, fps: () => { $('hFps').hidden = !S.showFps; }, reload: () => { saveSettings(); store.set('starting', 0); location.reload(); },
   glare: () => { window.RallyGlare = S.glare ?? 1; }, weather: () => applyWeather(), grade: () => grade(), looks: () => Looks ? Looks.list.map(l => [l.id, String(l.num).padStart(2, '0') + ' · ' + l.name]) : [], useLook: v => useLook(v),
@@ -1555,7 +1604,7 @@ const SETS = makeSettings({ S, store, LEVELS, TIMES, Q: () => Q, ...{
   resetAll: () => ask('Reset everything?', 'Every setting goes back to its default. Your best times, ghosts and downloaded stages are kept.', 'Reset', 'Keep mine', () => { try { for (const k of Object.keys(localStorage)) if (k.startsWith('apexrallybeta.') && !/^apexrallybeta\.(best\.|ghostKeys|offline|season|moved)/.test(k)) localStorage.removeItem(k); } catch (e) { /* blocked */ } leaving = true; location.reload(); }) } });
 const camAll = () => is2D() ? ALL2D : CAMS, camIdx = () => is2D() ? S.v2 : S.cam;
 const rowsOf = tab => SETS.filter(x => x.tab === tab), itemOf = el => SETS.find(x => x.id === el.dataset.id && x.tab === el.dataset.tab);
-function change(el, d) { const it = itemOf(el); if (!it) return; if (it.act) { it.act(); return; } step(it, d); saveSettings(); drawSets(); const again = document.querySelector(`.set[data-id="${it.id}"][data-tab="${it.tab}"]`); if (again && padUI()?.contains(again)) padSetFocus(again, true); renderSelInfo(); }
+function change(el, d) { const it = itemOf(el); if (!it) return; fresh(); if (it.act) { it.act(); return; } step(it, d); saveSettings(); drawSets(); const again = document.querySelector(`.set[data-id="${it.id}"][data-tab="${it.tab}"]`); if (again && padUI()?.contains(again)) padSetFocus(again, true); renderSelInfo(); }
 function drawSets() {
   $('stageSet').innerHTML = rowsOf('stage').map(rowHTML).join(''); $('carSet').innerHTML = rowsOf('car').map(rowHTML).join(''); $('pSets').innerHTML = rowsOf('pause').map(rowHTML).join('');
   $('setTabs').innerHTML = TABS.map(([k, n]) => `<button data-s="${k}" class="${k === setTab ? 'on' : ''}">${n}</button>`).join(''); const top = $('setList').scrollTop; let g = null; $('setList').innerHTML = rowsOf(setTab).map(it => (it.group !== g ? `<h4 class="setg">${g = it.group}</h4>` : '') + rowHTML(it)).join(''); $('setList').scrollTop = top; if (!$('setNote').firstElementChild.textContent) note($('setList').querySelector('.set'));
@@ -1565,11 +1614,13 @@ for (const id of ['stageSet', 'carSet', 'pSets', 'setList']) $(id).addEventListe
 $('setTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setTab = b.dataset.s; $('setNote').firstElementChild.textContent = ''; drawSets(); $('setList').scrollTop = 0; });
 const renderTod = () => drawSets(), renderQ = () => drawSets(), renderCams = () => drawSets(), renderModes = () => drawSets(), renderLevel = () => drawSets(), syncChips = () => { drawSets(); $('hUnit').textContent = S.units === 'mph' ? 'MPH' : 'KM/H'; };
 function refreshQ(build) {
-  saveSettings(); qKey = S.quality === 'auto' ? autoQ() : QUALITY[S.quality] ? S.quality : 'low'; Q = makeQ(qKey); autoSteps = 0; prMax = prFor(Q); pr = prMax;
+  fresh();
+  saveSettings(); qKey = S.quality === 'auto' ? autoQ() : QUALITY[S.quality] ? S.quality : 'low'; Q = makeQ(qKey); autoSteps = 0; prMax = prFor(Q); pr = S.autoRes !== false ? prMax * S.resK : prMax;
   makePipeline(); setupShadow(); clouds.build(Q.clouds || 1); if (world.T) { world.shrubD.value = Q.shrubD || 0.01; if (!isFlat()) world.lodD.value = Q.treeLod; applyAtmosphere(); } if (build) scheduleLoad();
 }
 const CVM = { off: null, protan: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998], deutan: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881], tritan: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039] };
 function grade() {
+  fresh();
   userU.value.set(Math.pow(100 / S.pic.b, 1.4), S.pic.c / 100, S.pic.s / 100); vigU.value = (S.pic.v ?? 1) ? 0.32 : 0; const m = CVM[S.acc.cv], I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   if (!m) for (let r = 0; r < 3; r++) cvU[r].value.set(I[r * 3], I[r * 3 + 1], I[r * 3 + 2]); else { const E = S.acc.cv === 'tritan' ? [1, 0, 0.7, 0, 1, 0.7, 0, 0, 0] : [0, 0, 0, 0.7, 1, 0, 0.7, 0, 1], D = I.map((v, k) => v - m[k]); for (let r = 0; r < 3; r++) cvU[r].value.set(...[0, 1, 2].map(c => I[r * 3 + c] + E[r * 3] * D[c] + E[r * 3 + 1] * D[3 + c] + E[r * 3 + 2] * D[6 + c])); }
 }
@@ -1671,7 +1722,9 @@ function titleGo() { if ($('title').hidden) return; $('title').hidden = true; $(
 $('title').addEventListener('click', titleGo);
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveSettings(); if (document.hidden && (state === 'race' || state === 'countdown')) setPaused(true); });
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); const k = pr / prMax; prMax = prFor(Q); pr = prMax * k; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); touchLook(); texelU.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); });
+let sizeT = 0; // a window being dragged asks for a new size many times a second: the drawing surfaces are made again once, when it settles
+addEventListener('resize', () => { if (!innerWidth || !innerHeight) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); fresh(); clearTimeout(sizeT); sizeT = setTimeout(resized, 140); });
+function resized() { if (!innerWidth || !innerHeight) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); fresh(); const k = pr / prMax; prMax = prFor(Q); pr = prMax * k; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); touchLook(); texelU.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
 
 // keep the player's choices across a republish
 window.claude?.hot?.snapshot?.(() => ({ ...S }));

@@ -155,7 +155,9 @@
     // ---- stations: things that stand at fixed places along the road, kept only near the car
     // on weak graphics chips (opts.lite) only the cheap, telling things are kept: marshals, chevrons, puddles, bales, fords, service cars
     const LITE_OFF = new Set(['flock', 'paddock', 'crossers', 'crowd', 'timber', 'hedge', 'berm', 'holes', 'rocks', 'photo']);
+    const drops = new Map(); // how each kind of thing is taken away again
     const along = (key, spacing, back, ahead, wants, make, drop) => {
+      drops.set(key, drop);
       let m = slots.get(key); if (!m) slots.set(key, m = new Map());
       if (S.opts.lite && LITE_OFF.has(key)) { for (const o of m.values()) if (o) drop(o); m.clear(); return m; }
       const a = Math.floor((S.s - back) / spacing), b = Math.floor((S.s + ahead) / spacing);
@@ -178,9 +180,9 @@
     let flashEl = null, lightningNext = 6, audio = null;
     const flash = (str) => { try { if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:40;background:#e8ecff;opacity:0;transition:opacity .08s'; document.body.appendChild(flashEl); }
       str *= G.RallyFlash ?? 1; flashEl.style.opacity = String(str); setTimeout(() => { flashEl.style.opacity = '0'; }, 70); setTimeout(() => { flashEl.style.opacity = String(str * 0.6); setTimeout(() => { flashEl.style.opacity = '0'; }, 60); }, 170); } catch (e) { /* no page */ } };
-    const thunder = (delay, loud) => { try { const A = G.AudioContext || G.webkitAudioContext; if (!A) return; audio = audio || new A(); if (audio.state !== 'running') return;
+    const thunder = (delay, loud) => { try { const O = G.RallyAudioOut; if (!O || O.ctx.state !== 'running') return; audio = O.ctx;
       const n = audio.sampleRate * 3.2, buf = audio.createBuffer(1, n, audio.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < n; i++) { b = b * 0.985 + (Math.random() * 2 - 1) * 0.15; d[i] = b * Math.pow(1 - i / n, 1.6) * (i < 4000 ? i / 4000 : 1); }
-      const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(); f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = loud; src.buffer = buf; src.connect(f).connect(g).connect(audio.destination); src.start(audio.currentTime + delay); } catch (e) { /* no sound */ } };
+      const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(); f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = loud; src.buffer = buf; src.connect(f).connect(g).connect(G.RallyAudioOut.node); src.start(audio.currentTime + delay); } catch (e) { /* no sound */ } };
 
     let glareEl = null;
     const sunFx = (o) => { try {
@@ -208,9 +210,10 @@
         if (sparks) { const c = S.car, n = Math.min(40, 6 + str * 2); for (let i = 0; i < n; i++) emit(i % 3 ? 'spark' : 'spark2', c.x + (Math.random() - 0.5) * 1.6, c.y + 0.2, c.z + (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 9 + Math.sin(c.yaw) * c.v * 0.4, 1.5 + Math.random() * 4, (Math.random() - 0.5) * 9 + Math.cos(c.yaw) * c.v * 0.4, 0.3 + Math.random() * 0.4); }
       },
       setRoad(r) { if (r !== S.road) { L.clear(); S.road = r; } },
-      clear() { for (const m of slots.values()) for (const o of m.values()) if (o) root.remove(o); slots.clear(); L.dd = null; for (const p of parts) give('p' + p.kind, p.m); parts.length = 0; if (crosser.o) { root.remove(crosser.o); crosser.o = null; } H.p = null; },
+      clear() { for (const [key, m] of slots) for (const [k, o] of m) if (o) { const d = drops.get(key); if (d) d(o, k); root.remove(o); } slots.clear(); L.dd = null; for (const p of parts) give('p' + p.kind, p.m); parts.length = 0; if (crosser.o) { root.remove(crosser.o); crosser.o = null; } H.p = null; },
       // build one of everything in front of the camera so the graphics card compiles its shaders now, not in the middle of a stage
-      warm(x, y, z) { L.unwarm(); const w = new K.Group(); w.name = 'warm';
+      warm(x, y, z) { L.unwarm(); if (L.warmed) { L.warmed.position.set(x, y, z); scene.add(L.warmed); L.warmG = L.warmed; return L.warmed; } // made once, shown again behind every loading screen
+        const w = L.warmed = new K.Group(); w.name = 'warm';
         const add = (o, i) => { o.position.set((i % 6 - 2.5) * 1.5, Math.floor(i / 6) * 1.2, 0); w.add(o); };
         [F.person(0xff6a13), F.animal('cow'), F.animal('fox'), F.bird(false), F.bird(true), F.vehicle('medical'), F.flag(0), K.M(K.flat([0, 0, 1, 0, 1, 1, 0, 1]), K.mat(0x353b40, 0.12)),
           K.M(K.box(1, 1, 1), K.basic(0xffffff)), K.M(K.box(1, 1, 1), K.basic(0x111111, { side: 2 })), K.M(K.cyl(0.5, 0.5, 1), K.mat(0xd8b860, 0.95)), K.M(K.ball(0.5), K.mat(0xa08a6c, 0.98)),

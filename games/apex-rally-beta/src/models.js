@@ -30,10 +30,20 @@ export function loadModel(def) {
   return e.p;
 }
 
+// only the last few models stay loaded (there are over sixty): the oldest give back their shapes and pictures
+const MODELS = 6;
+export function trimModels(using = []) {
+  for (const [url, e] of cache) {
+    if (cache.size <= MODELS) return; if (!e.node || using.includes(url)) continue;
+    e.node.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) { for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); } });
+    cache.delete(url);
+  }
+}
+
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export function buildModelCar(def, opts = {}) {
-  const e = cache.get(def.model);
+  const e = cache.get(def.model); cache.delete(def.model); cache.set(def.model, e); // the newest is last
   const info = e.info;
   const root = new THREE.Group();
   const model = new THREE.Group(); root.add(model);
@@ -90,7 +100,7 @@ export function buildModelCar(def, opts = {}) {
   const frontY = H * 0.42;
 
   if (opts.ghost) {
-    const gm = new THREE.MeshBasicMaterial({ color: '#8fdcff', transparent: true, opacity: 0.26, depthWrite: false });
+    const gm = new THREE.MeshBasicMaterial({ color: '#8fdcff', transparent: true, opacity: 0.26, depthWrite: false }); gm.userData.own = true;
     root.traverse((o) => { if (o.isMesh) { o.material = gm; o.castShadow = false; o.receiveShadow = false; } });
   }
   return {

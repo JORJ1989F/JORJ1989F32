@@ -61,13 +61,14 @@ export class World {
         m.dispose();
       }
     });
+    for (const t of this.owned || []) t.dispose(); this.owned = []; // pictures a material only holds inside its shader
     this.masonMats = null;
     if (this.picGeos) for (const g of this.picGeos.values()) g.geo.dispose();
     this.scene.remove(this.group); this.group = null;
   }
 
   async build({ loc, seed, quality, route = null }, progress = () => {}) {
-    this.dispose(); this.traffic = null; this.treeMeshes = []; this.nearTiles = []; this.farMeshes = []; this.treeList = []; this.flatOnly = []; this.ground = []; this.roads = []; this.standing = []; this.crowdMeshes = []; this.crowdData = null; this.pictures = null; this.art = '3d';
+    this.dispose(); this.owned = []; this.traffic = null; this.treeMeshes = []; this.nearTiles = []; this.farMeshes = []; this.treeList = []; this.flatOnly = []; this.ground = []; this.roads = []; this.standing = []; this.crowdMeshes = []; this.crowdData = null; this.pictures = null; this.art = '3d';
     this.picGeos = new Map(); this.flatOn = false; this.buildings = [];
     this.group = new THREE.Group(); this.scene.add(this.group);
     this.loc = loc; this.seed = seed; this.Q = quality;
@@ -232,6 +233,7 @@ export class World {
         this.crests.push({ i, h: hgt }); break;
       }
     }
+    if (!loc.dual) this.levelCrossings(Y);
     for (let i = 0; i < n; i++) Y[i] = Math.max(Y[i], this.wl + 1.3);
     this.Y = Y;
     const B = new Float32Array(n);
@@ -241,6 +243,38 @@ export class World {
     this.startS = this.S[this.startIdx]; this.finishS = this.S[this.finishIdx];
     const span = this.finishS - this.startS;
     this.splits = [this.startS + span / 3, this.startS + span * 2 / 3];
+  }
+
+  // Where the road crosses its own path the two passes used to keep their own heights, and the ground of the higher one stood
+  // across the lower one as a wall, up to 16 metres of it. Now both are eased to the same level, like a crossroads. Only heights
+  // change, over a long run-up: the way the stage goes, its corners and its code stay as they were.
+  levelCrossings(Y) {
+    const n = this.n, X = this.X, Z = this.Z, reach = 2 * this.hw + 6, C = 24, hash = new Map(), key = (x, z) => (Math.floor(x / C) + 4096) * 8192 + Math.floor(z / C) + 4096;
+    for (let i = 0; i < n; i++) { const k = key(X[i], Z[i]); (hash.get(k) || hash.set(k, []).get(k)).push(i); }
+    const found = [];
+    for (let i = 0; i < n; i++) {
+      let bd = reach, bj = -1;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of hash.get(key(X[i] + a * C, Z[i] + b * C)) || []) { if (j - i < 45) continue; const d = Math.hypot(X[j] - X[i], Z[j] - Z[i]); if (d < bd) { bd = d; bj = j; } }
+      if (bj < 0) continue;
+      const l = found[found.length - 1]; if (l && i - l.i < 8 && Math.abs(bj - l.j) < 24) { if (bd < l.d) Object.assign(l, { i, j: bj, d: bd }); } else found.push({ i, j: bj, d: bd });
+    }
+    const lift = (c, a) => { const W = clamp(Math.abs(a) * 24, 40, 300) / DS; for (let k = Math.max(0, Math.ceil(c - W)); k <= Math.min(n - 1, c + W); k++) Y[k] += a * 0.5 * (1 + Math.cos(Math.PI * (k - c) / W)); };
+    for (let round = 0; round < 40; round++) { let worst = 0; for (const f of found) { const d = Y[f.j] - Y[f.i]; worst = Math.max(worst, Math.abs(d)); if (Math.abs(d) > 0.02) { lift(f.i, d / 2); lift(f.j, -d / 2); } } if (worst < 0.05) break; }
+    this.crossings = found;
+  }
+
+  // the ground is a grid of points up to nine metres apart: between two of them a bank could still stand up through the road.
+  // Every metre of road is checked, and the ground under it is pressed down until it lies below the surface.
+  pressGround() {
+    const T = this.T, H = T.H, hw = this.hw + 0.3;
+    for (let pass = 0; pass < 5; pass++) { let left = 0;
+      for (let i = 0; i < this.n; i++) for (let s = -3; s <= 3; s++) {
+        const h = this.HD[i], lat = s / 3 * hw, x = this.X[i] - Math.cos(h) * lat, z = this.Z[i] + Math.sin(h) * lat, over = this.height(x, z) - (this.Y[i] + lat * this.B[i] - 0.05); if (over <= 0) continue; left++;
+        const gx = clamp((x - T.x0) / T.cs, 0, T.nx - 1.001), gz = clamp((z - T.z0) / T.cs, 0, T.nz - 1.001), a = gx | 0, b = gz | 0, k = b * T.nx + a, top = this.Y[i] + lat * this.B[i] - 0.05;
+        // the corners that stand above the road come down by what is needed, the lower ones are left alone
+        for (const c of gx - a + gz - b < 1 ? [k, k + 1, k + T.nx] : [k + 1, k + T.nx, k + T.nx + 1]) if (H[c] > top) H[c] = Math.max(top - 0.02, H[c] - over * 1.2);
+      }
+      if (!left) break; }
   }
 
   // pace notes from curvature and crests
@@ -373,6 +407,7 @@ export class World {
       }
       if (j % 40 === 0) { progress(0.12 + 0.4 * j / nz, 'Shaping terrain'); await pause(); }
     }
+    this.pressGround();
     this.terrainMs = performance.now() - t0;
     // chamfer distance so every cell knows its distance to the road
     const s1 = cs, s2 = cs * Math.SQRT2;
@@ -725,7 +760,7 @@ export class World {
     const hw = this.hw, n = this.n, soft = this.loc.surface === 'tarmac' ? 0.2 : 1.2; // tarmac ends sharply; a wide fade would mirror its edge line into a second one
     const cols = [-hw - soft, -hw, -hw * 0.35, hw * 0.35, hw, hw + soft].map(c => c + offset), al = [0, 1, 1, 1, 1, 0];
     if (this.roadMat && offset) return this.roadRibbon(cols, al, offset, flip);
-    const tex = makeRoadTextures(this.loc, this.seed, this.Q.ground !== 0, 2 * hw, this.roadVlen);
+    const tex = makeRoadTextures(this.loc, this.seed, this.Q.ground !== 0, 2 * hw, this.roadVlen); this.owned.push(tex.map, tex.normal, tex.rough);
     tex.map.anisotropy = tex.normal.anisotropy = tex.rough.anisotropy = this.aniso;
     const loc = this.loc, tar = loc.surface === 'tarmac', snow = loc.surface === 'snow', M = this.surf.m, full = this.Q.ground !== 0;
     const mat = new THREE.MeshStandardNodeMaterial({ map: tex.map, roughness: 1, metalness: 0, vertexColors: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3, envMapIntensity: loc.wet ? 1.15 : tar ? 0.85 : 0.7 });

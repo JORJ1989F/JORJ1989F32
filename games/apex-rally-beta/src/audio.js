@@ -164,6 +164,7 @@ export class AudioFX {
     const bus = () => { const g = ctx.createGain(); g.connect(this.master); return g; };
     this.bus = { engine: bus(), road: bus(), wind: bus(), fx: bus(), ui: bus() };
     this.setMix(this.mix);
+    window.RallyAudioOut = { ctx, node: this.bus.fx }; // thunder plays through the same mixer, so Sound off is off
     this.lastGear = 1; this.bumpT = 0;
     if (ctx.audioWorklet && window.Blob && URL.createObjectURL) {
       const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
@@ -199,7 +200,7 @@ export class AudioFX {
   }
 
   update(car, dt, active) {
-    if (!this.ctx || !car) return;
+    if (!this.ctx || !car || !Number.isFinite(car.rpm + car.speed + car.thr)) return;
     const t = this.ctx.currentTime, k = 0.035, M = this.mix;
     const rpm = car.rpm, thr = car.thr, ev = this.engineCls?.engine === 'ev';
     const inside = M.cabin === 'inside' ? 1 : M.cabin === 'outside' ? 0 : this.inside ? 1 : 0;
@@ -266,11 +267,11 @@ export class AudioFX {
     if ((!this.voice && !force) || this.muted || this.mix.voice <= 0) return;
     try {
       const ss = window.speechSynthesis; if (!ss) return;
-      if (ss.pending || ss.speaking) { if (this._q > 1) ss.cancel(); }
+      if (ss.pending || ss.speaking) { if (this._q > 1) { ss.cancel(); this._q = 0; } } else this._q = 0;
       const u = new SpeechSynthesisUtterance(text), M = this.mix;
       u.rate = M.voiceRate === 'slow' ? 1.05 : M.voiceRate === 'fast' ? 1.7 : 1.35; u.pitch = 0.95; u.volume = Math.min(1, M.voice * M.master * 1.2);
       const v = M.voiceName && this.voices().find((x) => x.name === M.voiceName); if (v) u.voice = v;
-      this._q = (this._q || 0) + 1; u.onend = () => { this._q = Math.max(0, this._q - 1); };
+      this._q = (this._q || 0) + 1; u.onend = u.onerror = () => { this._q = Math.max(0, this._q - 1); }; // a call that was cut short ends too: it used to stay in the count, and every later call was cut off
       ss.speak(u);
     } catch (e) { /* speech not available */ }
   }

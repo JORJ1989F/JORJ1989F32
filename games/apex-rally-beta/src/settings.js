@@ -15,11 +15,12 @@ export function makeSettings(G) {
     { id: 'time', n: 'Time and weather', note: 'Each rally has an hour and a sky of its own. Pick another to drive it at night, in snow, or in a storm. Rain, snow and seasons change the grip.', opts: () => [['auto', 'Rally default'], ...Object.entries(G.TIMES).map(([k, v]) => [k, v.label])], get: () => S.time, set: v => G.setTime(v) },
     { id: 'mode', n: 'Picture', note: '3D, or the flat 2D mode with the same views drawn as cut-out pictures.', opts: () => [['3d', '3D'], ['2d', '2D']], get: () => S.mode, set: v => G.setMode(v) },
   ]);
-  add('car', '', [flag('liteCars', 'Light versions', 'Every vehicle in a stripped-down version that draws much faster: bolts, badges and other tiny parts are left out, and the wheels still turn and steer.', { set: v => G.setLite(v) })]);
+  const helpRow = { id: 'help', n: 'Driving help', note: 'Some catches a slide with opposite lock, eases wheelspin and locked brakes, and makes the keys gentler at speed. Off is the original driving, untouched. The handbrake works the same in all three.', opts: () => Object.entries(G.HELP).map(([k, v]) => [k, v.name]), get: () => S.help, set: v => { S.help = v; } };
+  add('car', '', [helpRow, flag('liteCars', 'Light versions', 'Every vehicle in a stripped-down version that draws much faster: bolts, badges and other tiny parts are left out, and the wheels still turn and steer.', { set: v => G.setLite(v) })]);
   add('pause', '', [flag('voice', 'Co-driver voice', '', { fx: () => G.voice() }), flag('sound', 'Sound', '', { fx: () => G.voice() }), { id: 'mode', n: 'Picture', opts: () => [['3d', '3D'], ['2d', '2D']], get: () => S.mode, set: v => G.setMode(v) }]);
 
   add('gfx', 'Display', [
-    { id: 'quality', n: 'Graphics level', note: 'Sets the rows below together. Changing one of them by hand shows Custom. In the middle of a stage the scenery is rebuilt and you are put back on the road where you were.', opts: () => [['lowest', 'Lowest'], ['low', 'Quick'], ['medium', 'Medium'], ['high', 'High'], ['ultra', '4K Ultra'], ['auto', 'Auto']], get: () => S.quality, set: v => G.setQuality(v), show: () => Object.keys(S.gfxo || {}).length ? 'Custom' : null },
+    { id: 'quality', n: 'Graphics level', note: 'Sets the rows below together. Changing one of them by hand shows Custom. In the middle of a stage the scenery is rebuilt and you are put back on the road where you were.', opts: () => [['clean', '4K, no effects'], ['lowest', 'Lowest'], ['low', 'Quick'], ['medium', 'Medium'], ['high', 'High'], ['ultra', '4K Ultra'], ['auto', 'Auto']], get: () => S.quality, set: v => G.setQuality(v), show: () => Object.keys(S.gfxo || {}).length ? 'Custom' : null },
     q('px', 'Resolution', 'How many pixels are drawn. More is sharper; fewer is faster.', [[0.52, '540p'], [0.92, '720p'], [1.44, '900p'], [2.07, '1080p'], [3.69, '1440p'], [8.2944, '4K']], 'px'),
     flag('autoRes', 'Automatic resolution', 'After a slow stage the next one is drawn with fewer pixels, and after a fast one with more. Never in the middle of a stage.', { get: () => S.autoRes !== false, set: v => { S.autoRes = v; } }),
     { id: 'fpsCap', n: 'Frame rate limit', note: 'A lower limit keeps a laptop cool and its battery full.', opts: () => [[0, 'None'], [30, '30'], [45, '45'], [60, '60'], [90, '90'], [120, '120']], get: () => S.fpsCap || 0, set: v => { S.fpsCap = v; } },
@@ -78,6 +79,7 @@ export function makeSettings(G) {
     { id: 'voiceName', n: 'Voice', note: 'The voices this device has.', opts: () => [['', 'Default voice'], ...G.voices()], get: () => S.snd.voiceName || '', set: v => { S.snd.voiceName = v; G.mix(); G.say(); } },
   ]);
 
+  add('ctl', 'Driving', [helpRow]);
   add('ctl', 'Controller', [
     { id: 'padMap', n: 'Buttons', act: () => G.bindPad(), label: 'Change and test', note: 'See every button and stick as the game reads them, and give each action the button you like.' },
     { id: 'glyph', n: 'Button names', note: 'Which names the prompts use.', opts: () => [['auto', 'Detect'], ['xbox', 'A B X Y'], ['ps', 'Shapes'], ['nin', 'B A Y X']], get: () => S.pad.glyph, set: v => { S.pad.glyph = v; } },
