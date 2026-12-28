@@ -6,7 +6,7 @@ This is where Apex Rally Beta is being worked on. The released copy is in [JORJ1
 | --- | --- |
 | Apex Rally Beta | `games/apex-rally-beta/` |
 
-What has changed since that copy is in [CHANGES.md](CHANGES.md).
+What has changed is in [CHANGES.md](CHANGES.md). The stability check and what a computer needs are in [STABILITY.md](games/apex-rally-beta/STABILITY.md).
 
 ## Turn the site on
 

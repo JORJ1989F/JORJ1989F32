@@ -120,7 +120,7 @@ def mem(b):
     run('changing time and weather', lambda g, i: g.evaluate("()=>{const it=__apex.SETS.find(x=>x.id==='time');for(let k=0;k<4;k++){__apex.S.time=['auto','morning','night','sunset'][k];__apex.loadStage;__apex.setMode(__apex.S.mode);__apex.refreshQ(false);}__apex.advance(.05,true)}"), 1, 4)
     def longd(g, i):
         race(g); drive(g, 150); g.evaluate('__apex.advance(.05,true)')
-    run('ten minutes of driving', longd, 1, 4, st=dict(loc=0), lim=dict(buf=90, tex=6, heap=8))
+    run('ten minutes of driving', longd, 3, 4, st=dict(loc=0), lim=dict(buf=90, tex=6, heap=8))
 
 def loops(b):
     N = 'Graphics loops'
