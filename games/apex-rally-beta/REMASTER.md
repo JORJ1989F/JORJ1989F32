@@ -1,6 +1,6 @@
 # Apex Rally Beta
 
-Version 0.9. Produced by Jack Orville Rose Jr. Made from Apex Rally 3.0 (`JORJ1989F06/games/apex-rally`), which is not changed.
+Version 0.10. Produced by Jack Orville Rose Jr. Made from Apex Rally 3.0 (`JORJ1989F06/games/apex-rally`), which is not changed.
 
 ## What was remade
 
@@ -14,7 +14,7 @@ Version 0.9. Produced by Jack Orville Rose Jr. Made from Apex Rally 3.0 (`JORJ19
 | People, animals, service cars | Boxes | Rounded figures that stand, wave and graze as before |
 | Sky | Flat cloud pattern | Clouds with a lit and a shaded side; a low sun no longer whites out the road |
 | Colour | ACES | AgX, a light plan for each rally, one grade |
-| Menus | Panel in the style of a car dashboard | A rally road book: cream pages, black rubber mat, hi-vis yellow for the thing you are on |
+| Menus | Panel in the style of a car dashboard | A survey map of the stage on a plain sheet, a third of the screen wide (see DESIGN.md) |
 
 ## What was not changed
 
@@ -65,12 +65,13 @@ Version 0.9. Produced by Jack Orville Rose Jr. Made from Apex Rally 3.0 (`JORJ19
 
 ## Menus
 
-The style is a rally road book, because that is the object a co-driver really holds: numbered boxes, printed rules, stamps, cards clipped to a board. Yellow always means "this is the thing you are on", and orange always means "go".
+The style is the survey map a co-driver holds, drawn from the ground of the stage itself. Yellow means "this is where you are", and red means "go". The reasons are in DESIGN.md.
 
 ## Graphics levels
 
 | Level | Drawn at up to | Downloads before the first stage |
 | --- | --- | --- |
+| 4K, no effects (the default on a computer) | 2160p, lowered by itself on a slower card | 8.7 MB |
 | Quick | 900p (720p on weak graphics) | 2.9 MB |
 | Medium | 1080p | 2.9 MB |
 | High | 1440p | 8.7 MB |

@@ -217,8 +217,9 @@
         const add = (o, i) => { o.position.set((i % 6 - 2.5) * 1.5, Math.floor(i / 6) * 1.2, 0); w.add(o); };
         [F.person(0xff6a13), F.animal('cow'), F.animal('fox'), F.bird(false), F.bird(true), F.vehicle('medical'), F.flag(0), K.M(K.flat([0, 0, 1, 0, 1, 1, 0, 1]), K.mat(0x353b40, 0.12)),
           K.M(K.box(1, 1, 1), K.basic(0xffffff)), K.M(K.box(1, 1, 1), K.basic(0x111111, { side: 2 })), K.M(K.cyl(0.5, 0.5, 1), K.mat(0xd8b860, 0.95)), K.M(K.ball(0.5), K.mat(0xa08a6c, 0.98)),
-          ...Object.keys(pmats).map((k) => K.M(pg[k], pmats[k]))].forEach(add);
-        w.traverse((o) => { if (o.isMesh) o.frustumCulled = false; }); w.position.set(x, y, z); scene.add(w); L.warmG = w; return w; },
+          K.M(K.box(1, 1, 1), K.mat(0x7a7468, 0.9)), K.M(K.flat([0, 0, 1, 0, 1, 1, 0, 1]), K.mat(0x3c4a52, 0.06)), G.RallyDirt && G.RallyDirt(0), ...(G.RallyPuff ? ['dust', 'leaf'].map((k) => G.RallyPuff(k)) : []),
+          ...Object.keys(pmats).map((k) => K.M(pg[k], pmats[k]))].filter(Boolean).forEach(add);
+        w.traverse((o) => { o.frustumCulled = false; }); w.position.set(x, y, z); scene.add(w); L.warmG = w; return w; },
       unwarm() { if (L.warmG) { scene.remove(L.warmG); L.warmG = null; } },
       get road() { return S.road; },
       debug() { return { s: S.s, len: S.road && S.road.len, t: S.t, slots: [...slots].map(([k, m]) => [k, m.size, [...m.values()].filter(Boolean).length]) }; },

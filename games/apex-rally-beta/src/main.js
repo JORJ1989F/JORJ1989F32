@@ -120,8 +120,8 @@ const DRESS = {}; const dressReady = Promise.all(['wrockg', 'wstrata', 'wallston
 const DRESSED = { 0xa0583a: ['wstrata', 4], 0xb86a44: ['wstrata', 4], 0x8a4a30: ['wstrata', 4], 0x55585c: ['wrockg', 3.4], 0x6a6c70: ['wrockg', 3.4], 0x4a4c50: ['wrockg', 3.4], 0x7a756a: ['wallstone2', 2.2], 0x8a8478: ['wallstone2', 2.2], 0x9a9488: ['wallstone2', 2.2], 0x6a655c: ['wrockg', 3.4], 0x7a7468: ['wrockg', 2.4], 0x3e6a26: ['wmoss', 1.7], 0x4a7a2c: ['wmoss', 1.7], 0xd8b860: ['thatch2', 1.6], 0x6a4a2e: ['leaf/b_oak', 1.6] };
 window.RallyLifeDress = (c, rough) => {
   if (c === 0x3c4a52 && rough < 0.1) { const m = new THREE.MeshStandardNodeMaterial({ color: 0x24343a, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.82, envMapIntensity: 1.3 }), w = positionWorld.xz, t = time; const r = vec3(sin(w.x.mul(3.1).add(w.y.mul(1.7)).add(t.mul(2.2))).add(sin(w.x.mul(-5.3).add(w.y.mul(7.1)).add(t.mul(3.1)))).mul(0.05), 1, sin(w.y.mul(3.7).sub(w.x.mul(2.3)).add(t.mul(2.6))).add(sin(w.y.mul(8.9).add(w.x.mul(4.1)).sub(t.mul(2.9)))).mul(0.05)); m.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(r), 0)).xyz); return m; }
-  const d = DRESSED[c] || (rough > 0.97 ? ['wgravel', 2.2] : null); if (!d || !DRESS[d[0]]) return null; const T = DRESS[d[0]], p = positionWorld, n = normalWorld.abs(), k = smoothstep(0.45, 0.7, n.y), side = texture(T, vec2(p.x.add(p.z), p.y).div(d[1])).rgb, top = texture(T, p.xz.div(d[1])).rgb;
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: rough, metalness: 0, envMapIntensity: 0.5 }), C = new THREE.Color(c).lerp(new THREE.Color(0x5a5548), c === 0x3e6a26 || c === 0x4a7a2c ? 0.35 : 0), base = mix(side, top, k).mul(1.95).mul(vec3(C.r, C.g, C.b)); m.colorNode = vec4(base, 1); m.emissiveNode = base.mul(world.fillNode()); return m;
+  const d = DRESSED[c] || (rough > 0.97 ? ['wgravel', 2.2] : null); if (!d || !DRESS[d[0]]) return null; const T = DRESS[d[0]], p = positionWorld, n = normalWorld.abs(), k = smoothstep(0.45, 0.7, n.y), per = uniform(d[1]), side = texture(T, vec2(p.x.add(p.z), p.y).div(per)).rgb, top = texture(T, p.xz.div(per)).rgb; // size and colour are handed over as numbers, so every prop shares one shader
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: rough, metalness: 0, envMapIntensity: 0.5 }), C = new THREE.Color(c).lerp(new THREE.Color(0x5a5548), c === 0x3e6a26 || c === 0x4a7a2c ? 0.35 : 0), base = mix(side, top, k).mul(1.95).mul(uniform(new THREE.Vector3(C.r, C.g, C.b))); m.colorNode = vec4(base, 1); m.emissiveNode = base.mul(world.fillNode()); return m;
 };
 // what the extras throw up: soft puffs in place of little cubes
 { const LOOK = { snow: [0.75, 0.42, 0xf4f8fc], water: [0.42, 0.34, 0xd6e4ec], dust: [0.9, 0.22, 0xb8a888], mud: [0.16, 0.9, 0x6a5844], mote: [0.035, 0.5, 0xfff6c8], leaf: [0.11, 1, 0x5a6a30], leaf2: [0.1, 1, 0x8a6a2c] }, mats = {}; let leafT = null;
@@ -181,6 +181,14 @@ function sweep() {
   const all = renderer._objects && renderer._objects._renderObjects; if (!all) return;
   for (const o of [...all]) if (o.context && o.context.drawn !== undefined && o.context.drawn < sweepAt) o.dispose();
   sweepAt = 0;
+}
+// The same goes for flocks, hedges and marshals left behind along the road: once one has been out of the scene for a while its records go too, a few at a time
+let tidyAt = 0, gone = new WeakSet();
+function clearGone(now) {
+  if (now < tidyAt) return; tidyAt = now + 4000;
+  const all = renderer._objects && renderer._objects._renderObjects; if (!all) return; const next = new WeakSet(); let n = 0;
+  for (const o of [...all]) { let p = o.object; if (!p) continue; while (p.parent) p = p.parent; if (p === scene || !p.isGroup || p.name === 'warm') continue; if (gone.has(o) && n < 80) { n++; o.dispose(); } else next.add(o); }
+  gone = next;
 }
 function watchContexts() { const R = renderer._renderContexts; if (!R || R.watched) return; const get = R.get; R.watched = true; R.get = function (...a) { const c = get.apply(this, a); c.drawn = drawn; return c; }; }
 function freePipeline() { if (!pipeline) return; const seen = new Set(); try { pipeline.outputNode.traverse(n => { if (seen.has(n)) return; seen.add(n); if (n.isPassNode || n.isRTTNode || n === bloomNode || n._aoRenderTarget || n._renderTargetBright) n.dispose(); }); if (aoNode) aoNode.dispose(); } catch (e) { console.warn('picture not freed', e); } pipeline.dispose(); pipeline = null; aoNode = null; }
@@ -1572,7 +1580,7 @@ function tick(dt, draw) {
 
   if (!draw) return;
   drawCars();
-  drawn++; pipeline.render(); if (sweepAt && drawn > sweepAt + 1) sweep();
+  drawn++; pipeline.render(); if (sweepAt && drawn > sweepAt + 1) sweep(); clearGone(performance.now());
   if (renderer.backend.isWebGPUBackend && !manual) { const t = gpuBusy = performance.now(); renderer.backend.device.queue.onSubmittedWorkDone().then(() => { if (gpuBusy === t) gpuBusy = 0; }, () => { gpuBusy = 0; }); }
   Looks && Looks.frame(renderer.domElement); // Lemo-Opuscar film look, drawn over the frame just rendered
 

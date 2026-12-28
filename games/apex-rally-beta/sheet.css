@@ -192,3 +192,5 @@ body:has(#results:not([hidden])) #hud > * { visibility: hidden; }
 }
 .survey { display: flex; flex-wrap: wrap; align-items: center; white-space: normal; } .survey b { white-space: nowrap; }
 @media (max-width: 700px) and (orientation: portrait) { #tabs button { flex: 1 0 auto; } #photoHint { white-space: normal; display: block; } }
+.loc { display: flex; flex-direction: column; justify-content: flex-start; } .loc i { flex: none; }
+#hHint { max-width: 33vw; }

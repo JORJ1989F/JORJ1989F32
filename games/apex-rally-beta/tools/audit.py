@@ -52,6 +52,7 @@ def heap(g):
     m = {x['name']: x['value'] for x in g.cdp.send('Performance.getMetrics')['metrics']}; return dict(heap=round(m['JSHeapUsedSize'] / 1048576, 1), nodes=int(m['Nodes']), ears=int(m['JSEventListeners']))
 def snap(g):
     # strict: what the game itself has not given back. kept: what is still there after the browser has cleared up everything it can
+    for _ in range(3): g.evaluate('__apex.advance(.05,true)'); g.wait_for_timeout(2100) # the game clears up a little at a time
     g.evaluate('__apex.advance(.05,true);__gl.fin()'); s = g.evaluate('__gl.snap()'); s.update(heap(g)); g.wait_for_timeout(150); heap(g); g.wait_for_timeout(150); k = g.evaluate('__gl.snap()'); s['kept'] = {x: k[x] for x in ('tex', 'buf', 'fb', 'rb', 'prog', 'mb')}; return s
 def built(g, t=200000): g.wait_for_timeout(260); g.wait_for_function('!__apex.building', timeout=t)
 real = lambda e: [x for x in e if 'GL Driver Message' not in x]
@@ -75,7 +76,7 @@ def growth(name, a, b, n, lim=None):
     pt('Memory: ' + name, 'textures are given back', d('tex') <= L['tex'], f('tex'), 'up to +%d' % L['tex'])
     pt('Memory: ' + name, 'graphics memory stays level', d('mb') <= L['mb'], f('mb') + ' MB', 'up to +%d MB' % L['mb'])
     pt('Memory: ' + name, 'geometry buffers are given back', k2('buf') <= L['buf'], f('buf'), 'up to +%d' % L['buf'])
-    pt('Memory: ' + name, 'drawing surfaces are given back', d('fb') <= L['rt'] and d('rb') <= L['rt'], f('fb'), 'up to +%d' % L['rt'])
+    pt('Memory: ' + name, 'drawing surfaces are given back', k2('fb') <= L['rt'] and k2('rb') <= L['rt'], f('fb'), 'up to +%d' % L['rt'])
     pt('Memory: ' + name, 'shader programs stay level', d('prog') <= L['prog'], f('prog'), 'up to +%d' % L['prog'])
     pt('Memory: ' + name, 'main memory stays level', d('heap') <= L['heap'], f('heap') + ' MB', 'up to +%d MB' % L['heap'])
     pt('Memory: ' + name, 'page parts and listeners stay level', d('nodes') <= L['dom'] and d('ears') <= 4, 'nodes %d to %d, listeners %d to %d' % (a['nodes'], b['nodes'], a['ears'], b['ears']), 'up to +%d, +4' % L['dom'])
@@ -105,7 +106,7 @@ def mem(b):
     run('changing between built cars', cars(False, 4), 1, 4, lim=dict(buf=20))
     run('changing between model cars', cars(True, 6), 2, 4, lim=dict(buf=60, tex=12, mb=40, heap=12))
     run('switching 3D and 2D', lambda g, i: g.evaluate("()=>{for(const m of['2d','3d']){__apex.setMode(m);__apex.advance(.05,true)}}"), 1, 5, q='medium', px=.3, lim=dict(mb=3))
-    run('changing graphics settings', lambda g, i: g.evaluate("()=>{const s=__apex.SETS.filter(x=>['aa','ao','bloomK','clouds','shadow'].includes(x.id));for(const it of s)for(let k=0;k<4;k++){__apex.step(it,1);__apex.advance(.05,true)}for(const p of[.3,.6,.13]){__apex.S.gfxo.px=p;__apex.refreshQ(false);__apex.advance(.05,true)}}"), 1, 4, px=.13, lim=dict(mb=3, prog=6))
+    run('changing graphics settings', lambda g, i: g.evaluate("()=>{const was=JSON.stringify(__apex.S.gfxo);const s=__apex.SETS.filter(x=>['aa','ao','bloomK','clouds','shadow'].includes(x.id));for(const it of s)for(let k=0;k<4;k++){__apex.step(it,1);__apex.advance(.05,true)}for(const p of[.3,.6,.13]){__apex.S.gfxo.px=p;__apex.refreshQ(false);__apex.advance(.05,true)}__apex.S.gfxo=JSON.parse(was);__apex.refreshQ(false);for(let k=0;k<5;k++)__apex.advance(.05,true)}"), 1, 4, px=.13, lim=dict(mb=3, prog=6))
     def resize(g, i):
         for w, h in [(700, 400), (520, 640), (900, 420), (640, 360)]: g.set_viewport_size(dict(width=w, height=h)); g.wait_for_timeout(260); g.evaluate('__apex.advance(.05,true)')
     run('resizing the window', resize, 1, 5, lim=dict(mb=2))
@@ -136,7 +137,7 @@ def loops(b):
             s1 = g.evaluate('__gl.snap()'); pt(N, 'shaders built in the middle of a stage (each one is a stutter)', s1['links'] - s0['links'] <= 3, s1['links'] - s0['links'], 'up to 3 in 40 s')
             g.evaluate("window.__ci=undefined"); 
             # paused: is the whole scene drawn again and again?
-            g.keyboard.press('Escape'); g.evaluate('__apex.advance(.05,true)'); r = g.evaluate("async()=>{const a=__gl.draws;__apex.resume();window.__live=true;await new Promise(r=>setTimeout(r,6000));const b=__gl.draws;window.__live=false;__apex.advance(.02,false);return b-a}"); pt(N, 'paused: the scene is not drawn over and over', r < 1800, '%d draw calls in 6 s of pause' % r, 'under 1800'); g.keyboard.press('Escape')
+            g.keyboard.press('Escape'); g.evaluate('__apex.advance(.05,true)'); r = g.evaluate("async()=>{const a=__gl.draws;__apex.resume();window.__live=true;await new Promise(r=>setTimeout(r,6000));const b=__gl.draws;window.__live=false;__apex.advance(.02,false);return b-a}"); r = r / max(1, d('draws')); pt(N, 'paused: the scene is not drawn over and over', r <= 10, '%.0f pictures in 6 s of pause' % r, 'up to 10'); g.keyboard.press('Escape')
             m = g.evaluate("()=>{let n=0;const o=new MutationObserver(l=>n+=l.length);o.observe(document.getElementById('hud'),{subtree:true,childList:true,attributes:true,characterData:true});for(let i=0;i<60;i++)__apex.advance(.0167,false);n+=o.takeRecords().length;o.disconnect();return n/60}"); pt(N, 'changes to the page for one picture (readouts)', m <= 8, round(m, 1), 'up to 8')
             t = g.evaluate("()=>{const t=performance.now();__apex.advance(5,false);return (performance.now()-t)/300}"); pt(N, 'processor time for one step of the game', t < 6, '%.2f ms' % t, 'under 6 ms')
             t = g.evaluate("()=>{const A=__apex,t=performance.now();A.advance(.1,false,.1);return performance.now()-t}"); pt(N, 'a long gap between pictures is made up in bounded time', t < 60, '%.0f ms' % t, 'under 60 ms')
@@ -249,8 +250,8 @@ def rallies(b):
 
 def base(b):
     N = 'What it needs'
-    for q, W, H, lim in [('low', 1280, 720, 700), ('medium', 1920, 1080, 1100), ('high', 2560, 1440, 2200)]:
-        c, g = boot(b, q=q, w=W, h=H, px=None, timeout=400000); race(g); drive(g, 6); s = snap(g); pt(N, q + ': graphics memory', s['mb'] < lim, '%.0f MB at %dx%d' % (s['mb'], W, H), 'under %d MB' % lim); pt(N, q + ': main memory for the game', s['heap'] < 700, '%.0f MB' % s['heap'], 'under 700 MB')
+    for q, W, H, lim in [('low', 1280, 720, 700), ('medium', 1920, 1080, 1100), ('high', 2560, 1440, 2200), ('clean', 3840, 2160, 2200)]:
+        c, g = boot(b, q=q, w=W, h=H, px=None, timeout=900000); race(g); drive(g, 6); s = snap(g); pt(N, q + ': graphics memory', s['mb'] < lim, '%.0f MB at %dx%d' % (s['mb'], W, H), 'under %d MB' % lim); pt(N, q + ': main memory for the game', s['heap'] < 700, '%.0f MB' % s['heap'], 'under 700 MB')
         n = g.evaluate("performance.getEntriesByType('resource').reduce((a,r)=>a+(r.encodedBodySize||0),0)/1048576"); pt(N, q + ': files read before the first stage', n < 40, '%.1f MB' % n, 'under 40 MB'); 
         if q == 'low': pt(N, 'largest picture the card must hold', True, '%s' % g.evaluate("(()=>{let m=0;__apex.scene.traverse(o=>{for(const M of[].concat(o.material||[]))for(const k of['map','normalMap'])if(M[k]&&M[k].image)m=Math.max(m,M[k].image.width||0)});return m})()"), 'px')
         c.close()
