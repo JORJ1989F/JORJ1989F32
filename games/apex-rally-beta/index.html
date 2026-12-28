@@ -7,44 +7,49 @@
 <title>Apex Rally Beta</title>
 <meta name="author" content="Produced by Jack Orville Rose Jr"><meta name="producer" content="Produced by Jack Orville Rose Jr">
 <meta name="description" content="Apex Rally Beta: 25 rallies and road maps, 135 vehicles, eleven rivals and a co-driver, rebuilt in up to 4K.">
-<meta name="theme-color" content="#17181a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Apex Rally"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#d3222a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Apex Rally"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="art/icon.png"><link rel="apple-touch-icon" href="art/icon.png"><link rel="manifest" href="app.webmanifest">
 <!-- speed-first --><script src="../shared/rumble.js"></script>
 <script>/* the browser's own Math.hypot is about five times slower than this */(function(){var S=Math.sqrt,O=Math.hypot;Math.hypot=function(a,b,c){var n=arguments.length;return n===2?S(a*a+b*b):n===3?S(a*a+b*b+c*c):O.apply(Math,arguments)}})()</script><!-- /speed-first -->
 <link rel="preload" as="font" type="font/woff2" href="fonts/barlow-condensed-latin-700-normal.woff2" crossorigin>
-<link rel="stylesheet" href="fonts/barlow.css"><link rel="stylesheet" href="apex.css"><link rel="stylesheet" href="beta.css">
+<link rel="stylesheet" href="fonts/barlow.css"><link rel="stylesheet" href="sheet.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.webgpu.js","three/webgpu":"./vendor/three/build/three.webgpu.js","three/tsl":"./vendor/three/build/three.tsl.js","three/addons/":"./vendor/three/jsm/"}}</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<symbol id="logo" viewBox="-6 0 372 178"><g transform="skewX(-10) translate(26 0)"><path d="M20.0 112.0L52.0 16.0L84.0 112.0M108.8 112.0L108.8 16.0L156.8 16.0L166.4 32.0L166.4 54.4L156.8 70.4L108.8 70.4M245.6 16.0L191.2 16.0L191.2 112.0L245.6 112.0M191.2 64.0L236.0 64.0M270.4 16.0L331.2 112.0M331.2 16.0L270.4 112.0" fill="none" stroke="#17181a" stroke-width="27" stroke-linejoin="miter" stroke-miterlimit="6"/><path d="M20.0 112.0L52.0 16.0L84.0 112.0M108.8 112.0L108.8 16.0L156.8 16.0L166.4 32.0L166.4 54.4L156.8 70.4L108.8 70.4M245.6 16.0L191.2 16.0L191.2 112.0L245.6 112.0M191.2 64.0L236.0 64.0M270.4 16.0L331.2 112.0M331.2 16.0L270.4 112.0" fill="none" stroke="#f4ecd8" stroke-width="17" stroke-linejoin="miter" stroke-miterlimit="6"/>
-<path d="M-26 122C40 122 26 80 78 80" fill="none" stroke="#17181a" stroke-width="22"/><path d="M-26 122C40 122 26 80 78 80" fill="none" stroke="#ff5a1f" stroke-width="13"/><path d="M-22 122C40 122 28 80 74 80" fill="none" stroke="#f4ecd8" stroke-width="2" stroke-dasharray="7 6"/>
-<path d="M92 124H338L329 170H83Z" fill="#ff5a1f" stroke="#17181a" stroke-width="5"/><g transform="translate(118 128.5)"><path d="M0.0 37.2L0.0 0.0L18.6 0.0L22.3 6.2L22.3 13.6L18.6 19.8L0.0 19.8M11.8 19.8L23.6 37.2M35.3 37.2L47.7 0.0L60.1 37.2M40.9 25.4L54.6 25.4M71.9 0.0L71.9 37.2L92.4 37.2M104.2 0.0L104.2 37.2L124.6 37.2M136.4 0.0L148.5 19.2L160.6 0.0M148.5 18.6L148.5 37.2" fill="none" stroke="#17181a" stroke-width="7.4" stroke-linejoin="miter" stroke-miterlimit="6"/></g></g></symbol>
+<symbol id="logo" viewBox="-6 0 372 178"><g transform="skewX(-10) translate(26 0)"><path d="M20.0 112.0L52.0 16.0L84.0 112.0M108.8 112.0L108.8 16.0L156.8 16.0L166.4 32.0L166.4 54.4L156.8 70.4L108.8 70.4M245.6 16.0L191.2 16.0L191.2 112.0L245.6 112.0M191.2 64.0L236.0 64.0M270.4 16.0L331.2 112.0M331.2 16.0L270.4 112.0" fill="none" stroke="#16242e" stroke-width="27" stroke-linejoin="miter" stroke-miterlimit="6"/><path d="M20.0 112.0L52.0 16.0L84.0 112.0M108.8 112.0L108.8 16.0L156.8 16.0L166.4 32.0L166.4 54.4L156.8 70.4L108.8 70.4M245.6 16.0L191.2 16.0L191.2 112.0L245.6 112.0M191.2 64.0L236.0 64.0M270.4 16.0L331.2 112.0M331.2 16.0L270.4 112.0" fill="none" stroke="#ffffff" stroke-width="17" stroke-linejoin="miter" stroke-miterlimit="6"/>
+<path d="M-26 122C40 122 26 80 78 80" fill="none" stroke="#16242e" stroke-width="22"/><path d="M-26 122C40 122 26 80 78 80" fill="none" stroke="#ffd541" stroke-width="13"/><path d="M-22 122C40 122 28 80 74 80" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="7 6"/>
+<path d="M92 124H338L329 170H83Z" fill="#ffd541" stroke="#16242e" stroke-width="5"/><g transform="translate(118 128.5)"><path d="M0.0 37.2L0.0 0.0L18.6 0.0L22.3 6.2L22.3 13.6L18.6 19.8L0.0 19.8M11.8 19.8L23.6 37.2M35.3 37.2L47.7 0.0L60.1 37.2M40.9 25.4L54.6 25.4M71.9 0.0L71.9 37.2L92.4 37.2M104.2 0.0L104.2 37.2L124.6 37.2M136.4 0.0L148.5 19.2L160.6 0.0M148.5 18.6L148.5 37.2" fill="none" stroke="#16242e" stroke-width="7.4" stroke-linejoin="miter" stroke-miterlimit="6"/></g></g></symbol>
 </defs></svg>
 <div id="view"></div>
 
 <div id="choose" class="scr"><div class="wrap">
-  <svg class="logo"><use href="#logo"/></svg><span class="stamp">Beta</span>
+  <svg class="logo" role="img" aria-label="Apex Rally Beta"><use href="#logo"/></svg>
   <h2>How should it look?</h2>
   <div id="chList" role="listbox"></div>
   <div class="under"><button id="chKeep" class="tick"><i></i><span>Don’t ask again</span></button><p id="chWhy"></p></div>
 </div></div>
 
-<div id="boot" class="scr" hidden><div class="wrap"><svg class="logo"><use href="#logo"/></svg><p id="bootTxt">Unloading the trailer</p><div class="road"><s id="bootBar"></s></div><button id="bootBack" class="plain">Choose another level</button></div></div>
-<div id="title" class="scr" hidden><svg class="logo"><use href="#logo"/></svg><span class="stamp">Beta 0.9</span><p id="titleGo">Press any button</p><p class="by">Produced by Jack Orville Rose Jr</p></div>
+<div id="boot" class="scr" hidden><div class="wrap"><svg class="logo" role="img" aria-label="Apex Rally Beta"><use href="#logo"/></svg><p id="bootTxt">Unloading the trailer</p><div class="road"><s id="bootBar"></s></div><button id="bootBack" class="plain">Choose another level</button></div></div>
+<div id="title" hidden><div class="plate"><svg class="logo" role="img" aria-label="Apex Rally Beta"><use href="#logo"/></svg></div><div class="cover"><canvas id="coverC"></canvas><p class="where"><b id="coverT"></b><span id="coverS"></span></p></div><p id="titleGo">Press any button to start</p><p class="by"><span>Produced by Jack Orville Rose Jr</span><span>Beta 0.10</span></p></div>
 
 <div id="menu" hidden>
-  <header><svg class="logo"><use href="#logo"/></svg><nav id="tabs"><button data-tab="stage" class="on">Stage</button><button data-tab="champ">Season</button><button data-tab="car">Car</button><button data-tab="opts">Settings</button></nav></header>
-  <section class="pane" id="tab-stage"><div class="page"><h3>Rally</h3><div class="locs" id="locList"></div></div>
-    <div class="page"><h3 id="stHead">Special stage</h3>
+  <nav id="tabs"><button data-tab="stage" class="on">Stage</button><button data-tab="champ">Season</button><button data-tab="car">Car</button><button data-tab="opts">Settings</button></nav>
+  <section class="pane" id="tab-stage">
+    <div class="map" id="map"><canvas id="mapG"></canvas><canvas id="mapO"></canvas><h2 id="mapT"></h2></div>
+    <div class="prof"><canvas id="mapP"></canvas></div>
+    <button class="survey" id="survey"></button>
+    <div class="page"><h3>Rally <button id="allLocs">Show all</button></h3><div class="strip" id="locList"></div>
+      <h3 id="stHead">Special stage</h3>
       <div id="wvBox" hidden><div class="findrow"><button id="ctyPrev" class="arrow" aria-label="Previous"></button><b id="ctyName"></b><button id="ctyNext" class="arrow r" aria-label="Next"></button><input id="countyFind" class="find" placeholder="Find a county" aria-label="Find a county" autocomplete="off" spellcheck="false"></div><div class="chips counties" id="countyList"></div></div>
       <div class="stages" id="stageList"></div>
       <div class="seed" id="seedRow"><input id="seed" inputmode="numeric" placeholder="Stage code, e.g. 48213" maxlength="9" aria-label="Stage code" autocomplete="off"><button class="chip" id="randBtn">Random stage</button></div>
       <div id="stageSet" class="sets"></div>
       <p class="credit" id="wvCredit" hidden>Real roads from OpenStreetMap. Map data © OpenStreetMap contributors (openstreetmap.org/copyright). Hills, scenery and traffic are generated.</p></div></section>
-  <section class="pane one" id="tab-champ" hidden><div class="page"><div id="champBody"></div></div></section>
-  <section class="pane" id="tab-car" hidden><div class="page"><h3>Class</h3><div class="chips cls" id="clsRow"></div><div id="carSet" class="sets"></div></div><div class="page"><h3 id="clsName">Car</h3><div class="cars" id="carList"></div><div class="stats" id="carStats"></div></div></section>
-  <section class="pane one" id="tab-opts" hidden><nav id="setTabs"></nav><div class="setwrap"><div class="page" id="setList"></div><aside id="setNote"><b></b><p></p></aside></div></section>
+  <section class="pane" id="tab-champ" hidden><div class="page"><div id="champBody"></div></div></section>
+  <section class="pane" id="tab-car" hidden><div class="spec"><h2 id="carName"></h2><p id="carSub"></p><div class="stats" id="carStats"></div></div>
+    <div class="page"><h3 id="clsName">Car</h3><div class="cars" id="carList"></div><h3>Class</h3><div class="chips cls" id="clsRow"></div><div id="carSet" class="sets"></div></div></section>
+  <section class="pane" id="tab-opts" hidden><nav id="setTabs"></nav><div class="setwrap"><div class="page" id="setList"></div><aside id="setNote"><b></b><p></p></aside></div></section>
   <footer><div id="selInfo"></div><button class="go" id="goBtn">Start stage</button></footer>
 </div>
 
@@ -59,7 +64,7 @@
   <div id="hSpeedo"><div id="hShift" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <svg id="hRpm" viewBox="0 0 120 120"><path d="M24 96 A48 48 0 1 1 96 96" stroke="rgba(255,255,255,.16)"/><path id="hRpmArc" d="M24 96 A48 48 0 1 1 96 96" stroke="#fff" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>
     <div id="hSpd">0</div><div id="hUnit">KM/H</div><div id="hGear">1</div></div>
-  <div id="hCar" class="hbox"><svg viewBox="0 0 40 64" aria-hidden="true"><rect x="9" y="6" width="22" height="52" rx="7" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/><rect id="hT0" x="2" y="10" width="6" height="12" rx="2"/><rect id="hT1" x="32" y="10" width="6" height="12" rx="2"/><rect id="hT2" x="2" y="42" width="6" height="12" rx="2"/><rect id="hT3" x="32" y="42" width="6" height="12" rx="2"/></svg><div><b>TYRES</b><span id="hBrk">Brakes OK</span><span id="hDmg">No damage</span></div></div>
+  <div id="hCar" class="hbox"><svg viewBox="0 0 40 64" aria-hidden="true"><rect x="9" y="6" width="22" height="52" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/><rect id="hT0" x="2" y="10" width="6" height="12"/><rect id="hT1" x="32" y="10" width="6" height="12"/><rect id="hT2" x="2" y="42" width="6" height="12"/><rect id="hT3" x="32" y="42" width="6" height="12"/></svg><div><span id="hBrk">Brakes OK</span><span id="hDmg">No damage</span></div></div>
   <div id="hMsg"></div>
   <div id="hFps" class="hbox" hidden></div>
   <div id="hHint" class="hbox"></div>
@@ -81,8 +86,9 @@
 <div id="photoHint" class="hbox" hidden>Photo mode · drag to orbit · scroll or pinch to zoom · Esc to return</div>
 <div id="replayBar" class="hbox" hidden><b>REPLAY</b><span id="replayCam">Trackside</span><button class="chip" id="replayExit">Done</button></div>
 <div id="prompts" aria-hidden="true"></div>
+<script src="../shared/stamp.js" data-updated="2026-12-28 11:00 ET"></script>
 <div id="turn" hidden>Turn the phone sideways for a wider road</div>
-<noscript><p style="color:#f4ecd8;font:20px Georgia;padding:40px">Apex Rally Beta needs JavaScript to run.</p></noscript>
+<noscript><p style="color:#fff;font:20px sans-serif;padding:40px">Apex Rally Beta needs JavaScript to run.</p></noscript>
 <script type="module" src="src/chooser.js"></script>
 <script>
 // opened from the game library: its floating Back button stays out of the way while driving and returns in the menus

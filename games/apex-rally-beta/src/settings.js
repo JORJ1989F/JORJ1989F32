@@ -1,6 +1,7 @@
 // Apex Rally Beta: every setting in one list. Each row knows its choices, what it does in a sentence, how to read it and how
 // to change it, so the menu, the pause screen and the test all work from the same place.
 // Produced by Jack Orville Rose Jr
+import { PICS, timePic } from './sheet.js';
 const ON = [[false, 'Off'], [true, 'On']];
 const pct = v => v + '%';
 export function makeSettings(G) {
@@ -12,7 +13,7 @@ export function makeSettings(G) {
 
   add('stage', '', [
     { id: 'level', n: 'Rivals', note: 'Eleven drivers set times on every stage. This is how quick they are.', opts: () => [['off', 'No rivals'], ...Object.entries(G.LEVELS).map(([k, v]) => [k, v.name])], get: () => S.level, set: v => { S.level = v; } },
-    { id: 'time', n: 'Time and weather', note: 'Each rally has an hour and a sky of its own. Pick another to drive it at night, in snow, or in a storm. Rain, snow and seasons change the grip.', opts: () => [['auto', 'Rally default'], ...Object.entries(G.TIMES).map(([k, v]) => [k, v.label])], get: () => S.time, set: v => G.setTime(v) },
+    { id: 'time', n: 'Time and weather', note: 'Each rally has an hour and a sky of its own. Pick another to drive it at night, in snow, or in a storm. Rain, snow and seasons change the grip.', opts: () => [['auto', 'Rally default'], ...Object.entries(G.TIMES).map(([k, v]) => [k, v.label])], get: () => S.time, set: v => G.setTime(v), pic: v => timePic(G.TIMES[v], v) },
     { id: 'mode', n: 'Picture', note: '3D, or the flat 2D mode with the same views drawn as cut-out pictures.', opts: () => [['3d', '3D'], ['2d', '2D']], get: () => S.mode, set: v => G.setMode(v) },
   ]);
   const helpRow = { id: 'help', n: 'Driving help', note: 'Some catches a slide with opposite lock, eases wheelspin and locked brakes, and makes the keys gentler at speed. Off is the original driving, untouched. The handbrake works the same in all three.', opts: () => Object.entries(G.HELP).map(([k, v]) => [k, v.name]), get: () => S.help, set: v => { S.help = v; } };
@@ -97,6 +98,7 @@ export function makeSettings(G) {
   ]);
 
   add('acc', 'Seeing', [
+    { id: 'menuW', n: 'Menu size', note: 'How much of the screen the title and the menus take. On a phone held upright they are always as wide as the screen.', opts: () => [[0.3333, 'A third'], [0.5, 'Half'], [0.6667, 'Two thirds']], get: () => S.acc.menuW || 0.3333, set: v => { S.acc.menuW = v; G.acc(); } },
     flag('hv', 'High visibility', 'A bright edge round the car, brighter corner boards and marker poles, solid black readouts and a frame round the pace notes.', { get: () => !!S.acc.hv, set: v => { S.acc.hv = v; G.acc(); } }),
     { id: 'cv', n: 'Colour vision', note: 'Shifts the colours that are hard to tell apart. Nothing in the game is told by colour alone.', opts: () => [['off', 'Standard'], ['protan', 'Red-weak'], ['deutan', 'Green-weak'], ['tritan', 'Blue-weak']], get: () => S.acc.cv, set: v => { S.acc.cv = v; G.grade(); } },
     { id: 'txt', n: 'Text size', opts: () => [[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']], get: () => S.acc.txt, set: v => { S.acc.txt = v; G.acc(); } },
@@ -125,7 +127,11 @@ export const TABS = [['gfx', 'Graphics'], ['cam', 'Camera'], ['snd', 'Sound'], [
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export function rowHTML(it) {
   if (it.act) return `<button class="set act" data-id="${it.id}" data-tab="${it.tab}"><span class="sn">${esc(it.n)}</span><span class="sv">${esc(it.label || 'Open')}</span></button>`;
-  const v = it.get(); let t, g = ''; if (it.range) { const [a, b, , f] = it.range; t = f(v); g = `<em class="g" style="--v:${((v - a) / (b - a) * 100).toFixed(1)}%"></em>`; } else { const o = it.opts(), k = o.find(x => x[0] === v); t = (it.show && it.show()) || (k ? k[1] : '–'); }
-  return `<button class="set" data-id="${it.id}" data-tab="${it.tab}"><span class="sn">${esc(it.n)}</span><span class="sv"><i></i><b>${esc(t)}${g}</b><i></i></span></button>`;
+  const v = it.get(), row = (sv) => `<button class="set" data-id="${it.id}" data-tab="${it.tab}"><span class="sn">${esc(it.n)}</span><span class="sv">${sv}</span></button>`, own = PICS[it.id], pic = (x) => it.pic ? it.pic(x) : own ? own(x) : '';
+  // a value is a place along a line; two choices are both in sight; more than two show a picture, the name, and how many there are
+  if (it.range) { const [a, b, , f] = it.range; return row(`<i></i><b><em class="g" style="--v:${((v - a) / (b - a) * 100).toFixed(1)}%"></em><output>${esc(f(v))}</output></b><i></i>`); }
+  const o = it.opts(), at = o.findIndex(x => x[0] === v), own2 = it.show && it.show();
+  if (o.length === 2 && !own2 && it.id !== 'renderer') return row(`<span class="two" style="grid-column:1/-1">${o.map(([k, n], i) => `<u data-k="${i}" class="${i === at ? 'on' : ''}">${pic(k)}${esc(n)}</u>`).join('')}</span>`);
+  return row(`<i></i><b>${own2 ? '' : pic(v)}<span>${esc(own2 || (at >= 0 ? o[at][1] : '–'))}</span>${o.length <= 12 ? `<span class="of">${o.map((_, i) => `<u class="${i === at && !own2 ? 'on' : ''}"></u>`).join('')}</span>` : `<span class="of" style="height:auto;font:400 .8rem/1 var(--body)">${at + 1} of ${o.length}</span>`}</b><i></i>`);
 }
 export function step(it, d) { if (it.act) return; if (it.range) { const [a, b, s] = it.range; it.set(Math.max(a, Math.min(b, Math.round((it.get() + d * s) / s) * s))); return; } const o = it.opts(), i = o.findIndex(x => x[0] === it.get()); it.set(o[(i + d + o.length) % o.length][0]); }

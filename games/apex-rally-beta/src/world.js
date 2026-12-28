@@ -1,6 +1,6 @@
 // Procedural special stage: route, elevation, terrain, road, forest, props, grass.
 import * as THREE from 'three/webgpu';
-import { texture, textureLoad, int, varyingProperty, uv, vec2, vec3, vec4, cameraViewMatrix, cameraPosition, normalize, float, ivec2, uniform, attribute, varying, positionLocal, positionGeometry, positionWorld, positionView, normalWorld, normalGeometry, instancedBufferAttribute, instanceIndex, hash, sin, cos, mod, floor, clamp as tclamp, mix, smoothstep, step, fract, length, max, min, dot, pow } from 'three/tsl';
+import { texture, textureLoad, int, varyingProperty, uv, vec2, vec3, vec4, cameraViewMatrix, cameraPosition, normalize, float, ivec2, uniform, attribute, varying, positionLocal, positionGeometry, positionWorld, positionView, normalWorld, normalGeometry, instancedBufferAttribute, instanceIndex, hash, sin, cos, mod, floor, clamp as tclamp, mix, smoothstep, step, fract, length, max, min, dot, pow, specularF90 } from 'three/tsl';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth, wrapAngle, mulberry32, makeNoise, fbm, ridge, makeCanvas, hexRgb } from './util.js';
 import { gpuHeightfield } from './gpu.js';
@@ -21,6 +21,10 @@ const pause = () => new Promise(r => setTimeout(r, 0));
 const DS = 2; // metres between route samples
 const COLLIDE = { pine: 0.3, spruce: 0.32, cedar: 0.36, birch: 0.22, oak: 0.42, acacia: 0.3, olive: 0.35, eucalyptus: 0.3 }; // trunk sizes for the car, as the original has them
 const PIC = { maple: 'oak', cherry: 'oak', cypress: 'cedar', palm: 'eucalyptus', bamboo: 'birch' }; // which simple shape 2D mode draws for the new kinds
+
+// Grass, leaves, earth and stone do not shine at a low angle the way a flat sheet does: their own blades and grains hide the
+// light. Without this, hills seen towards a low sun turn into bare sand.
+const matt = (m, edge) => { const set = m.setupSpecular; if (typeof edge === 'number') edge = float(edge); m.setupSpecular = function () { set.call(this); specularF90.assign(edge); }; return m; };
 
 export class World {
   constructor(scene, renderer) {
@@ -507,7 +511,7 @@ export class World {
   // Where two meet, the grain itself decides the edge, so gravel breaks up into the grass instead of fading across a triangle.
   terrainMaterial() {
     const { detail } = groundAtlas(Math.min(8, this.aniso)), P = this.palette(), loc = this.loc, snowy = loc.surface === 'snow' || !!loc.trees.snowy, G = this.Q.ground, M = this.surf.m;
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.6 });
+    const m = matt(new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.6 }), 0.1);
     const wp = positionWorld.xz, mixA = attribute('aMix', 'vec4'), g0 = attribute('aGrass', 'vec4').rgb, grass = g0.mul(g0);
     const slow = texture(detail, wp.div(61).add(vec2(0.37, 0.71))), brk = slow.a.sub(0.5);
     const tri = G >= 2, nw = normalWorld, kx = nw.x.mul(nw.x).div(nw.x.mul(nw.x).add(nw.z.mul(nw.z)).add(1e-4)), steep = smoothstep(0.14, 0.36, float(1).sub(nw.y));
@@ -690,7 +694,7 @@ export class World {
       }
       H[k] = h; pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; uv[k * 2] = x / 7; uv[k * 2 + 1] = z / 7;
     }
-    const baseRef = this.low(cx, cz);
+    const baseRef = this.low(cx, cz), wooded = loc.surface !== 'snow' && !loc.trees.snowy && loc.trees.types.length ? clamp((loc.trees.density - 0.2) * 1.6, 0, 1) : 0; // where the stage runs through woods, the hills behind it carry woods too
     for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
       const k = j * G + i;
       const hl = H[j * G + Math.max(0, i - 1)], hr = H[j * G + Math.min(G - 1, i + 1)], hd = H[Math.max(0, j - 1) * G + i], hu = H[Math.min(G - 1, j + 1) * G + i];
@@ -709,6 +713,8 @@ export class World {
           ws = lerp(ws, loc.snowLine != null ? lie : Math.max(ws, lie), far[k]);
         }
       }
+      const wood = wooded * far[k] * smooth(-0.35, 0.25, this.nD(pos[k * 3] / 420, pos[k * 3 + 2] / 420) + 0.5 * this.nD(pos[k * 3] / 130, pos[k * 3 + 2] / 130)) * (1 - wr) * (1 - ws);
+      if (wood > 0) { Gd.grass.setRGB(Gd.grass.r * (1 - 0.62 * wood), Gd.grass.g * (1 - 0.4 * wood), Gd.grass.b * (1 - 0.5 * wood)); Gd.soil *= 1 - 0.85 * wood; }
       c.copy(Gd.grass).lerp(P.rock, wr); if (P.snow) c.lerp(P.snow, ws); c.lerp(P.verge, Gd.soil);
       cl[k * 3] = c.r; cl[k * 3 + 1] = c.g; cl[k * 3 + 2] = c.b;
       gr[k * 4] = Math.sqrt(clamp(Gd.grass.r, 0, 1)) * 255; gr[k * 4 + 1] = Math.sqrt(clamp(Gd.grass.g, 0, 1)) * 255; gr[k * 4 + 2] = Math.sqrt(clamp(Gd.grass.b, 0, 1)) * 255; gr[k * 4 + 3] = 255;
@@ -775,7 +781,7 @@ export class World {
         // the painted relief lies along the road: turn it into the world with the road's own direction
         const dir = attribute('aDir', 'vec2'), w = vec3(n.x.mul(dir.y.negate()).add(n.y.mul(dir.x)).add(q.x.mul(2)), 0, n.x.mul(dir.x).add(n.y.mul(dir.y)).sub(q.y.mul(2))).mul(dry);
         mat.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(normalWorld.add(w)), 0)).xyz); mat.aoNode = mix(mix(r2.z, r1.z, k).mul(0.5).add(0.55).min(1), float(1), pud); }
-      mat.emissiveNode = c.mul(this.bakeNode(wp).b).mul(this.fillNode()); }
+      mat.emissiveNode = c.mul(this.bakeNode(wp).b).mul(this.fillNode()); matt(mat, mix(float(loc.wet ? 0.9 : tar ? 0.35 : 0.15), float(1), pud)); }
     { const bk = this.bakeNode(positionWorld.xz), farK = this.Q.treeShadow ? smoothstep(this.shadowR.mul(0.72), this.shadowR, length(positionWorld.xz.sub(this.shadowC))) : float(1), cloud = this.cloudNode(positionWorld.xz); mat.receivedShadowNode = (sh) => sh.mul(bk.r.mul(mix(float(1), bk.g, farK))).mul(cloud); }
     this.roadMat = mat;
     return this.roadRibbon(cols, al, offset, flip);

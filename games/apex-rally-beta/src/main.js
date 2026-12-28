@@ -13,6 +13,7 @@ import { SunMoon } from './sky.js';
 import { classModel, estimateTop, countParameters } from './realism.js';
 import { Vehicle } from './physics.js';
 import { help, HELP } from './help.js';
+import { makeSheet, drawCover, facts, PICS } from './sheet.js';
 import { Particles, Skids, Snowfall, Rain, makeStars } from './fx.js';
 import { AudioFX, SOUND_DEFAULTS } from './audio.js';
 import { setupOffline } from './offline.js';
@@ -173,14 +174,23 @@ function clean(tex) {
 const TOD_ENV = { morning: 0.45, noon: 0.22, sunset: 0.6, night: 1.0 }, TOD_BLOOM = { morning: 4.5, noon: 7, sunset: 3.5, night: 1.8 };
 function bloomThreshold() { const tk = timeKey(); return (TOD_BLOOM[tk] ?? 2) * (LOCATIONS[S.loc].overcast ? 1.4 : 1); }
 // the library only frees the last sheet of the picture: the scene, glow, shade and smoothing sheets are given back here
+// Three.js keeps a record of every object for every kind of drawing it was ever part of. When the kind changes (corner shading on or
+// off, other edges), the old records and their buffers would stay for good: they are thrown away once the new kind has been drawn.
+const TWO = mrt({ output, normal: normalView }); let drawn = 0, sweepAt = 0;
+function sweep() {
+  const all = renderer._objects && renderer._objects._renderObjects; if (!all) return;
+  for (const o of [...all]) if (o.context && o.context.drawn !== undefined && o.context.drawn < sweepAt) o.dispose();
+  sweepAt = 0;
+}
+function watchContexts() { const R = renderer._renderContexts; if (!R || R.watched) return; const get = R.get; R.watched = true; R.get = function (...a) { const c = get.apply(this, a); c.drawn = drawn; return c; }; }
 function freePipeline() { if (!pipeline) return; const seen = new Set(); try { pipeline.outputNode.traverse(n => { if (seen.has(n)) return; seen.add(n); if (n.isPassNode || n.isRTTNode || n === bloomNode || n._aoRenderTarget || n._renderTargetBright) n.dispose(); }); if (aoNode) aoNode.dispose(); } catch (e) { console.warn('picture not freed', e); } pipeline.dispose(); pipeline = null; aoNode = null; }
 function makePipeline() {
-  freePipeline(); fresh();
+  freePipeline(); fresh(); watchContexts(); sweepAt = drawn + 1;
   renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight);
   texelU.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr));
   const useAO = Q.ao && !is2D(); // ambient occlusion is for the 3D picture
   const scenePass = pass(scene, viewCam(), { samples: useAO ? 0 : Q.ao ? 4 : Q.msaa });
-  if (useAO) scenePass.setMRT(mrt({ output, normal: normalView }));
+  if (useAO) scenePass.setMRT(TWO);
   const col = scenePass.getTextureNode('output');
   let c = col.rgb;
   if (Q.bloom && !is2D()) { // speed blur: the edges of the picture streak away from the middle, more the faster you go; the car and the road ahead stay sharp
@@ -409,6 +419,19 @@ function placeAtStart(idx = world.startIdx - 5) {
   ip.prevP.copy(veh.pos); ip.prevQ.copy(veh.q); acc = 0;
   syncCar(0);
 }
+// the dark under a car: the sky cannot get in beneath the tyres and the floor. Costs one draw, and keeps the car on the road when corner shading is off
+const under = (() => {
+  const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+  const q = uv().sub(0.5).mul(2).abs(), e = smoothstep(0.25, 1, q.x).oneMinus().mul(smoothstep(0.25, 1, q.y).oneMinus()); m.colorNode = vec3(0, 0, 0); m.opacityNode = e.mul(0.72);
+  const o = new THREE.InstancedMesh(g, m, 5); o.renderOrder = 1.6; o.frustumCulled = false; o.castShadow = o.receiveShadow = false; scene.add(o); return o;
+})(), underM = new THREE.Matrix4(), underS = new THREE.Vector3(), underP = new THREE.Vector3(), underQ = new THREE.Quaternion();
+function syncUnder() {
+  const o = under, W = carMesh.wheels; o.visible = carMesh.root.visible && !isFlat(); if (!o.visible) return;
+  o.position.copy(carMesh.root.position); o.quaternion.copy(carMesh.root.quaternion); let y = 0, x = 0, z0 = 1e9, z1 = -1e9, on = 0;
+  for (let k = 0; k < 4; k++) { const p = W[k].pivot.position, c = veh.wheels[k].contact; if (c) { on++; y += p.y - veh.r; } x = Math.max(x, Math.abs(p.x)); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+    o.setMatrixAt(k, underM.compose(underP.set(p.x, p.y - veh.r + 0.025, p.z), underQ, underS.set(c ? 0.62 : 0, 1, c ? 0.95 : 0))); }
+  o.setMatrixAt(4, underM.compose(underP.set(0, on ? y / on + 0.02 : 0, (z0 + z1) / 2), underQ, underS.set(on > 1 ? x * 2 + 1.1 : 0, 1, on > 1 ? z1 - z0 + 2.2 : 0))); o.instanceMatrix.needsUpdate = true;
+}
 function syncCar(dt, steerVis) {
   carMesh.root.position.copy(veh.pos); carMesh.root.quaternion.copy(veh.q);
   veh.animate(dt);
@@ -425,6 +448,7 @@ function syncCar(dt, steerVis) {
     m.pivot.rotation.y = w.front ? (steerVis ?? veh.steerAngle) : 0;
     m.spin.rotation.x = w.spin;
   }
+  syncUnder();
   if (carMesh.steer) { carMesh.steer((steerVis ?? veh.steerAngle) * 2.6); if ((dashT -= dt) <= 0) { dashT = 0.08; const v = Math.abs(veh.speed); carMesh.dash(String(Math.round(v * (S.units === 'mph' ? 2.237 : 3.6))), veh.gear < 0 || veh.speed < -0.5 ? 'R' : String(veh.gear), clamp((veh.rpm || 0) / (veh.redline || 8000), 0, 1)); } }
   carMesh.tailMat.emissiveIntensity = veh.brakeIn > 0.1 ? 4 : nightLevel > 0.5 ? 1.4 : 0.5;
 }
@@ -479,13 +503,14 @@ async function loadStage() {
     console.warn('the stage could not be built', e); building = false; pending = false; loadFails++;
     if (loadFails === 1) return loadStage();
     if (loadFails === 2) { S.loc = 0; S.stage = 0; S.seed = null; if (champ) leaveChamp(); renderMenu(); return loadStage(); }
-    $('gen').hidden = true; $('goBtn').disabled = false; if (carMesh) carMesh.root.visible = true;
+    $('gen').hidden = true; wantStart = false; goLabel(); if (carMesh) carMesh.root.visible = true; $('map').classList.remove('wait');
     ask('This stage did not load', 'The game could not build the road. Try again, or start the page afresh; your times and season are kept.', 'Try again', 'Reload the page', () => { loadFails = 0; loadStage(); }, () => location.reload());
   }
 }
 async function buildStage() {
+  $('map').classList.add('wait'); $('survey').textContent = 'Drawing the map'; $('mapT').textContent = stageName(); sheet.stale();
   const mid = race && ['race', 'countdown', 'finished'].includes(state) ? { i: carIdx, t: rec.length } : null; // a graphics change in the middle of a stage
-  building = true; $('goBtn').disabled = true; $('gen').hidden = false; if (carMesh) carMesh.root.visible = false;
+  building = true; toLoad = false; goLabel(); $('gen').hidden = false; under.visible = false; if (carMesh) carMesh.root.visible = false;
   let loc = LOCATIONS[S.loc], route = null;
   if (loc.real === 'interstate') {
     try { route = (await wviStage()).pts; }
@@ -510,14 +535,15 @@ async function buildStage() {
   if (S.autoRes !== false) if (slowStage) fewer(); else if (goodSecs >= 20 && pr < prMax) { pr = Math.min(prMax, pr + prMax * 0.08); S.resK = pr / prMax; applyPR(); } goodSecs = 0; sinceRes = 99; slowStage = false;
   // the drone and the people, animals and props along the road are compiled now too, so nothing stalls when they first appear
   if (window.RallyLife && !life) { life = window.RallyLife.create(THREE, scene); window.__apexLife = life; }
-  if (life) { const p = camera.position, d = _v1.set(0, 0, -6).applyQuaternion(camera.quaternion); life.warm(p.x + d.x, p.y + d.y, p.z + d.z); }
-  if (drone) { drone.attach(scene); drone.group.visible = true; drone.group.position.copy(veh.pos).y += 3; }
+  if (life) { const p = camera.position, d = _v1.set(0, 0, -6).applyQuaternion(camera.quaternion); life.warm(p.x + d.x, p.y - 90, p.z + d.z); } // far under the ground: the stage can be seen beside the menu while this happens
+  if (drone) { drone.attach(scene); drone.group.visible = true; drone.group.position.copy(veh.pos).y -= 90; drone.group.traverse(o => { o.frustumCulled = false; }); }
   try { await renderer.compileAsync(scene, viewCam()); } catch (e) {}
-  if (life) life.unwarm(); if (drone) drone.group.visible = false;
-  building = false;
+  if (life) life.unwarm(); if (drone) { drone.group.visible = false; drone.group.traverse(o => { o.frustumCulled = true; }); }
+  building = false; if (!$('title').hidden || !$('menu').hidden) requestAnimationFrame(() => drawSheet(true));
   if (pending) { pending = false; return loadStage(); }
-  $('gen').hidden = true; $('goBtn').disabled = false;
+  $('gen').hidden = true; goLabel();
   renderSelInfo(); if (autoNext) { autoNext = false; if (state === 'menu') refreshQ(true); }
+  if (wantStart && !toLoad) { wantStart = false; goLabel(); if (state === 'menu' && !champTab() && padUI() === $('menu')) startRace(); }
 }
 
 // ---------------- input ----------------
@@ -640,11 +666,12 @@ function padSetFocus(el, quiet) {
   el.classList.add('padf'); if (!quiet) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } note(el);
 }
 const byPlace = (a, b) => { const r = a.getBoundingClientRect(), q = b.getBoundingClientRect(); return (r.top - q.top) || (r.left - q.left); };
-function padTop(box) { const pane = box.querySelector('.pane:not([hidden])') || box; for (const p of pane.querySelectorAll('.page')) p.scrollTop = 0; const on = pane.querySelector('.loc.on, .car.on, .set'); return on && on.offsetParent ? on : padItems(pane).filter(b => !b.closest('#tabs, #setTabs')).sort(byPlace)[0] || null; }
+function padTop(box) { const pane = box.querySelector('.pane:not([hidden])') || box; for (const p of pane.querySelectorAll('.page')) p.scrollTop = 0; const on = pane.querySelector('.loc.on, .car.on, .pick .on, .set'); return on && on.offsetParent ? on : padItems(pane).filter(b => !b.closest('#tabs, #setTabs')).sort(byPlace)[0] || null; }
 function padStart(root) { if (root.id === 'menu') return padTop($('menu')) || $('goBtn'); if (root.id === 'pause' && pauseSet) return padTop($('pSet')) || $('pSetBack'); return root.querySelector('.go') || padItems(root).sort(byPlace)[0]; }
 function padMove(root, dx, dy) {
   const items = padItems(root);
   if (!padFocus || !root.contains(padFocus) || padFocus.offsetParent === null) { padSetFocus(padStart(root)); return; }
+  if (dx && padFocus.id === 'survey') { sheet.move(dx); return; }
   if (dx && padFocus.classList.contains('set') && !padFocus.classList.contains('act')) { change(padFocus, dx); return; }
   const a = padFocus.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2; let best = null, bs = Infinity;
   for (const b of items) {
@@ -671,7 +698,7 @@ function padPress(el) {
   }
 }
 function goBack(root) {
-  if (root.id === 'ask') $('askN').click(); else if (root.id === 'credits') closeCredits(); else if (root.id === 'pause') { if (pauseSet) pauseSettings(false); else { padSetFocus(null); setPaused(false); } }
+  if (root.id === 'ask') $('askN').click(); else if (root.id === 'credits') closeCredits(); else if (root.id === 'bind') $('bindDone').click(); else if (root.id === 'pause') { if (pauseSet) pauseSettings(false); else { padSetFocus(null); setPaused(false); } }
   else if (root.id === 'results') { padSetFocus(null); $('rMenu').click(); } else if (root.id === 'menu') padSetFocus([...$('tabs').children].find(t => t.classList.contains('on')));
 }
 const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
@@ -682,7 +709,7 @@ function menuKey(root, code, again) {
   if (again) return code === 'Enter' || code === 'Space';
   if (code === 'Enter' || (code === 'Space' && !typing)) { if (typing) { document.activeElement.blur(); return true; } if (padFocus && root.contains(padFocus) && padFocus.offsetParent) padPress(padFocus); else padSetFocus(padStart(root)); return true; }
   if (code === 'Escape' || (code === 'Backspace' && !typing)) { if (typing) document.activeElement.blur(); goBack(root); return true; }
-  if (root.id === 'menu' && !typing) { if (code === 'KeyQ') { padTab(-1); return true; } if (code === 'KeyE') { padTab(1); return true; } if (code === 'KeyG' && !building) { padSetFocus(null); $('goBtn').click(); return true; } if (code === 'KeyT') return false; }
+  if (root.id === 'menu' && !typing) { if (code === 'KeyQ') { padTab(-1); return true; } if (code === 'KeyE') { padTab(1); return true; } if (code === 'KeyG') { padSetFocus(null); $('goBtn').click(); return true; } if (code === 'KeyT') return false; }
   if (root.id === 'pause' && pauseSet && (code === 'KeyQ' || code === 'KeyE')) { padTab(code === 'KeyQ' ? -1 : 1); return true; }
   return root.id !== 'menu' && root.id !== 'pause';
 }
@@ -698,7 +725,7 @@ function padMenu(p, root, pressed, dt) {
   if (fresh && (pressed(0) || pressed(1))) { padSetFocus(padStart(root)); return; } // the first press only shows where you are
   if (pressed(0) && !fresh) { padPress(padFocus); return; }
   if (pressed(1)) { goBack(root); return; }
-  if (root.id === 'menu') { if (pressed(4)) padTab(-1); if (pressed(5)) padTab(1); if (pressed(9) && !building) { padSetFocus(null); $('goBtn').click(); } if (pressed(3)) $('randBtn').click(); }
+  if (root.id === 'menu') { if (padFocus && padFocus.id === 'survey' && Math.abs(p.axes[2] || 0) > 0.3) sheet.move(Math.sign(p.axes[2]) * dt * 3); if (pressed(4)) padTab(-1); if (pressed(5)) padTab(1); if (pressed(9)) { padSetFocus(null); $('goBtn').click(); } if (pressed(3)) $('randBtn').click(); }
   else if (root.id === 'pause') { if (pauseSet) { if (pressed(4)) padTab(-1); if (pressed(5)) padTab(1); } if (pressed(9)) { padSetFocus(null); setPaused(false); } }
   else if (root.id === 'results' && pressed(9)) { padSetFocus(null); (champLast ? $('rNext') : $('rRetry')).click(); }
 }
@@ -870,13 +897,15 @@ const timeBoard = (rows) => board(rows, r => r.p === 1 ? fmt(r.t) : '+' + (r.t -
 const stageRows = (t) => order([...field.list.map(d => ({ id: d.id, name: d.name, nat: d.nat, t: d.time })), { id: 'me', name: 'You', nat: '', t }]);
 function renderChamp() {
   const sv = seasonNow(), C = $('champBody'); if (!C) return;
-  const seg = (id, val, opts) => `<div class="chips" id="${id}">${opts.map(([v, l]) => `<button class="chip${v === val ? ' on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
-  if (!sv) { S.season = CUPS[S.season] ? S.season : 'sprint'; C.innerHTML = `<div class="lbl">Length</div>${seg('chLen', S.season, Object.entries(CUPS).map(([k, v]) => [k, `${v.name} · ${v.note}`]))}<div class="lbl">Rivals</div>${seg('chLvl', LEVELS[S.level] ? S.level : 'club', Object.entries(LEVELS).map(([k, v]) => [k, v.name]))}<div class="lbl">Your car</div><p class="hint"><b>${esc(CARS[S.car].name)}</b> (${esc(CLASSES[CARS[S.car].cls].name)}). Pick another under Car first; you keep it all season and your rivals drive the same class.</p><p class="hint">Times add up over each rally. The ten quickest score 25, 18, 15, 12, 10, 8, 6, 4, 2 and 1 points. Your place is saved after every stage.</p>`; return; }
+  const seg = (id, val, opts) => `<div class="pick" id="${id}">${opts.map(([v, n, t, p]) => `<button class="chip${v === val ? ' on' : ''}" data-v="${v}">${p}<span><b>${n}</b><small>${t}</small></span></button>`).join('')}</div>`;
+  if (!sv) { S.season = CUPS[S.season] ? S.season : 'sprint'; C.innerHTML = `<div class="lbl">Length</div>${seg('chLen', S.season, Object.entries(CUPS).map(([k, v]) => [k, v.name, v.note, PICS.length(k, { n: parseInt(v.note, 10) || 4 })]))}<div class="lbl">Rivals</div>${seg('chLvl', LEVELS[S.level] ? S.level : 'club', Object.entries(LEVELS).map(([k, v]) => [k, v.name, `Quickest is ${Math.round((v.k - 1) * 100)}% off a perfect run`, PICS.level(k)]))}<div class="lbl">Your car</div><div class="pick"><button class="chip" id="chCar"><span class="car-pic">${outline(CARS[S.car], 's')}</span><span><b>${esc(CARS[S.car].name)}</b><small>You keep it all season, and your rivals drive the same class. Choose here to change it.</small></span></button></div><p class="hint">Times add up over each rally. The ten quickest score 25, 18, 15, 12, 10, 8, 6, 4, 2 and 1 points. Your place is saved after every stage.</p>`; return; }
   const nx = !sv.done && stageOf(sv), pt = pointsTable(sv);
-  C.innerHTML = `<div class="lbl">${sv.done ? 'Final standings' : 'Rounds'}</div><ol class="rounds">${sv.rounds.map((r, i) => { const l = LOCATIONS.find(x => x.id === r.loc), done = sv.results[i]; return `<li class="${i === sv.round && !sv.done ? 'now' : ''}"><b>${esc(l.name)}</b><span>${done ? 'P' + done.p : i === sv.round ? `Stage ${sv.stage + 1} of ${r.n} next` : ''}</span></li>`; }).join('')}</ol>${Object.keys(sv.rally).length ? `<div class="lbl">This rally so far</div>${timeBoard(rallyTable(sv))}` : ''}<div class="lbl">Championship</div>${board(pt, r => r.pts + ' pts')}<div class="chips" style="margin-top:12px"><button class="chip" id="chDrop">${sv.done ? 'Start a new season' : 'Abandon this season'}</button></div>`;
+  C.innerHTML = `<div class="lbl">${sv.done ? 'Final standings' : 'Rounds'}</div><ol class="rounds">${sv.rounds.map((r, i) => { const l = LOCATIONS.find(x => x.id === r.loc), done = sv.results[i]; return `<li class="${done ? 'done' : i === sv.round && !sv.done ? 'now' : ''}"><b>${esc(l.name)}</b><span>${done ? 'P' + done.p : i === sv.round ? `Stage ${sv.stage + 1} of ${r.n} next` : ''}</span></li>`; }).join('')}</ol>${Object.keys(sv.rally).length ? `<div class="lbl">This rally so far</div>${timeBoard(rallyTable(sv))}` : ''}<div class="lbl">Championship</div>${board(pt, r => r.pts + ' pts')}<div class="chips" style="margin-top:12px"><button class="chip" id="chDrop">${sv.done ? 'Start a new season' : 'Abandon this season'}</button></div>`;
 }
 const champTab = () => $('tabs').querySelector('[data-tab="champ"]').classList.contains('on');
-function goLabel() { const sv = seasonNow(); $('goBtn').textContent = !champTab() ? 'Start stage' : !sv ? 'Start season' : sv.done ? 'New season' : 'Drive ' + LOCATIONS.find(x => x.id === sv.rounds[sv.round].loc).name; }
+// Start can be pressed while the stage is still being made: the race then begins as soon as it is ready. A second press takes it back
+let toLoad = false, wantStart = false;
+function goLabel() { const sv = seasonNow(); if (champTab()) wantStart = false; $('goBtn').disabled = champTab() && building; $('goBtn').classList.toggle('wait', wantStart); $('goBtn').textContent = !champTab() ? (wantStart ? 'Starting soon' : 'Start stage') : !sv ? 'Start season' : sv.done ? 'New season' : 'Drive ' + LOCATIONS.find(x => x.id === sv.rounds[sv.round].loc).name; }
 async function champGo() {
   let sv = seasonNow();
   if (sv && sv.done) { store.set('season', null); renderChamp(); goLabel(); return; }
@@ -892,6 +921,7 @@ async function champGo() {
 function leaveChamp() { champ = null; champLast = null; if (!prevPick) return; const c = S.car, p = prevPick; prevPick = null; Object.assign(S, p); saveSettings(); if (c !== S.car) spawnCar(); useReal(-1); scheduleLoad(); }
 
 function startRace() {
+  sheet.reset();
   mud.level = 0; mud.shown = -1; mudTick(0);
   audio.init(); audio.setMuted(!S.sound); audio.voice = S.voice; audio.setEngine(carCls.sound, carCls);
   $('menu').hidden = true; $('results').hidden = true; $('pause').hidden = true; $('replayBar').hidden = true;
@@ -982,11 +1012,12 @@ function resetCar(pen = 5) {
 }
 
 function toMenu() {
+  wantStart = false;
   tyreT = 0;
   if (pauseSet) pauseSettings(false);
   state = 'menu'; paused = false; photo = false;
   $('hud').hidden = true; $('touch').hidden = true; $('pause').hidden = true; $('results').hidden = true; $('replayBar').hidden = true; $('photoHint').hidden = true;
-  $('menu').hidden = false; audio.stopVoice();
+  $('menu').hidden = false; audio.stopVoice(); setTimeout(() => { drawSheet(); showLoc(); }, 0);
   if (ghostMesh) ghostMesh.root.visible = false;
   placeAtStart(); rig.init = false; flat.reset();
   if (champ) leaveChamp();
@@ -1445,11 +1476,18 @@ function tick(dt, draw) {
     flyDrone(dt);
     // camera
     if (state === 'menu') {
-      rig.orbit += dt * 0.12;
-      const V = { stage: [9.4, 1.9, 0.5, 42], champ: [15, 6.2, 0.2, 40], car: [6.6, 0.55, 0.05, 36], opts: [11, 3.4, 0.3, 40] }[$('title').hidden ? menuTab : 'title'] || [8.2, 0.7, 0.9, 46], p = veh.pos, k = Math.min(1, dt * 2.4); menuV = menuV.map((v, i) => v + (V[i] - v) * k); const a = rig.orbit, sz = Math.max(1, veh.dims.L / 4.4), r = menuV[0] * sz;
+      const showCam = !$('title').hidden ? false : menuTab === 'opts' && setTab === 'cam' && !isFlat(), dtO = $('title').hidden ? 0.12 : 0.05;
+      if (recce >= 0 && $('title').hidden && !isFlat()) { // looking along the road from the map
+        recceAt += (recce - recceAt) * Math.min(1, dt * 5); const i = clamp(Math.floor(recceAt), 0, world.n - 3), t = clamp(recceAt - i, 0, 1), j = clamp(i + 16, 0, world.n - 2), k = Math.min(1, dt * 6), at = _v1.set(world.X[i] + (world.X[i + 1] - world.X[i]) * t, world.Y[i] + (world.Y[i + 1] - world.Y[i]) * t + 2.7, world.Z[i] + (world.Z[i + 1] - world.Z[i]) * t);
+        camera.position.copy(at); recceLook.lerp(_v2.set(world.X[j], world.Y[j] + 1.2, world.Z[j]), recceNew ? 1 : k); recceNew = false; camera.lookAt(recceLook); rig.setFov(52);
+      } else if (showCam) rig.update(dt, camNow());
+      else {
+      rig.orbit += dt * dtO;
+      const V = { stage: [9.4, 1.9, 0.5, 42], champ: [15, 6.2, 0.2, 40], car: [6.6, 0.55, 0.05, 36], opts: [11, 3.4, 0.3, 40] }[$('title').hidden ? menuTab : 'title'] || [8.2, 0.7, 0.9, 46], p = veh.pos, k = Math.min(1, dt * 2.4); menuV = menuV.map((v, i) => v + (V[i] - v) * k); const _f = veh.fwdFlat, road = Math.atan2(_f.x, _f.z), a = menuTab === 'car' && $('title').hidden ? rig.orbit : road + Math.sin(rig.orbit) * 0.62 + (Math.cos(rig.orbit * 0.5) > 0 ? 0 : Math.PI), sz = Math.max(1, veh.dims.L / 4.4), r = menuV[0] * sz * (!sideMenu() && $('title').hidden ? 1.45 : 1); // up and down the road, never out among the trees
       camera.position.set(p.x + Math.sin(a) * r, p.y + menuV[1] * sz + Math.sin(a * 0.7) * 0.3, p.z + Math.cos(a) * r);
       const g = world.height(camera.position.x, camera.position.z) + 0.6; if (camera.position.y < g) camera.position.y = g;
       camera.lookAt(p.x, p.y + menuV[2], p.z); rig.setFov(menuV[3]);
+      }
     } else if (state === 'results') {
       rig.orbit += dt * 0.1;
       const p = veh.pos; camera.position.set(p.x + Math.sin(rig.orbit) * 9, p.y + 2.5, p.z + Math.cos(rig.orbit) * 9); camera.lookAt(p); rig.setFov(45);
@@ -1475,16 +1513,16 @@ function tick(dt, draw) {
 
   if (window.__apexCam) { camera.position.fromArray(window.__apexCam.pos); camera.lookAt(...window.__apexCam.look); rig.setFov(35); }
   // menu framing: push the car into the space right of the panel
-  const panelW = state === 'menu' && !$('menu').hidden ? $('menu').offsetWidth : 0;
-  if (state === 'menu' && innerWidth > 1000) camera.setViewOffset(innerWidth, innerHeight, -panelW * 0.5, 0, innerWidth, innerHeight);
-  else if (state === 'menu') camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.2, innerWidth, innerHeight);
+  const wide = sideMenu(), panelW = state === 'menu' && wide ? (($('menu').hidden ? $('title') : $('menu')).offsetWidth) : 0;
+  if (state === 'menu' && wide) camera.setViewOffset(innerWidth, innerHeight, -panelW * 0.5, 0, innerWidth, innerHeight);
+  else if (state === 'menu') camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * ($('title').hidden ? 0.3 : 0.12), innerWidth, innerHeight);
   else if (camera.view && camera.view.enabled) camera.clearViewOffset();
 
   if (isFlat()) {
     const fw = _v1.set(0, 0, 1).applyQuaternion(veh.q), q = { pos: veh.pos, yaw: Math.atan2(fw.x, fw.z), speed: veh.speed, vel: veh.vel };
     if (state === 'replay') q.speed = pose.speed;
     const still = state === 'menu' || state === 'results', i = Math.min(world.n - 1, carIdx + 6 + Math.round(Math.abs(q.speed) * 0.35));
-    const off = state !== 'menu' ? null : innerWidth > 1000 ? [-panelW * 0.5, 0] : [0, innerHeight * 0.2];
+    const off = state !== 'menu' ? null : wide ? [-panelW * 0.5, 0] : [0, innerHeight * 0.2];
     if (!paused || photo || !flat.init) flat.update(dt, flatView(), q, { state: photo ? 'photo' : still ? 'menu' : 'drive', roadYaw: world.HD[i], shake: still || photo ? 0 : rig.shake,
       scale: Math.max(1, veh.dims.L / 4.2), spin: photo ? photoCam.yaw : world.HD[carIdx] + Math.sin(rig.orbit * 0.5) * 0.5, zoom: photoCam.dist }, innerWidth / innerHeight, off);
     if (state === 'replay') $('replayCam').textContent = '2D · ' + flatView().name;
@@ -1534,7 +1572,7 @@ function tick(dt, draw) {
 
   if (!draw) return;
   drawCars();
-  pipeline.render();
+  drawn++; pipeline.render(); if (sweepAt && drawn > sweepAt + 1) sweep();
   if (renderer.backend.isWebGPUBackend && !manual) { const t = gpuBusy = performance.now(); renderer.backend.device.queue.onSubmittedWorkDone().then(() => { if (gpuBusy === t) gpuBusy = 0; }, () => { gpuBusy = 0; }); }
   Looks && Looks.frame(renderer.domElement); // Lemo-Opuscar film look, drawn over the frame just rendered
 
@@ -1592,6 +1630,14 @@ renderer.domElement.addEventListener('wheel', e => { if (!photo) return; e.preve
 // ---------------- menu ----------------
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let setTab = 'gfx', camGroup = null;
+// ---------------- the map sheet ----------------
+if (isTouch) $('titleGo').textContent = 'Tap to start';
+const sideMenu = () => !matchMedia('(max-width: 700px) and (orientation: portrait)').matches;
+let recce = -1, recceAt = 0, recceNew = false; const recceLook = new THREE.Vector3();
+const sheet = makeSheet({ map: $('mapG'), over: $('mapO'), prof: $('mapP'), world: () => world, on: () => !building && state === 'menu', go: i => { if (i >= 0 && (recce < 0 || Math.abs(i - recceAt) > 220)) { recceAt = i; recceNew = true; } recce = i; },
+  read: r => { const w = world; if (!w.T || building) return; if (r) { $('survey').innerHTML = `<b>${r.km.toFixed(1)} km</b><span>${esc(r.note)}</span>`; return; } const f = facts(w), mi = S.units === 'mph'; $('survey').innerHTML = `<b>${mi ? (f.km * 0.6214).toFixed(2) + ' miles' : f.km.toFixed(2) + ' km'}</b><span>climbs ${mi ? Math.round(f.up * 3.281) + ' ft' : f.up + ' m'}</span><span>${f.corners} corners, ${f.tight} tight</span><span>${w.loc.surface}</span>`; } });
+$('survey').title = 'Drag along the road on the map to look at it. With the keys: left and right here, Enter to come back.'; $('survey').onclick = () => { if (sheet.at >= 0) sheet.reset(); else sheet.move(1); };
+function drawSheet(force) { if (!world.T || building || state !== 'menu') return; $('map').classList.remove('wait'); $('mapT').textContent = stageName(); if (!$('title').hidden) { drawCover($('coverC'), world); $('coverT').textContent = LOCATIONS[S.loc].name; $('coverS').textContent = stageName(); } if (!$('menu').hidden && menuTab === 'stage') sheet.draw(force); }
 const SETS = makeSettings({ S, store, LEVELS, TIMES, HELP, Q: () => Q, ...{
   override: (o, build) => { Object.assign(S.gfxo, o); refreshQ(build); }, setQuality: k => { if (k === 'clean' || S.quality === 'clean') { plain(k === 'clean'); if (S.look === 'off') useLook('off'); grade(); window.RallyGlare = S.glare; } S.quality = k; S.gfxo = {}; S.autoAt = null; S.resK = 1; refreshQ(true); }, resetGfx: () => { S.gfxo = {}; S.pic = { b: 100, c: 100, s: 100, v: 1 }; plain(S.quality === 'clean'); S.wxK = 1; S.fpsCap = 0; S.resK = 1; useLook('off'); grade(); refreshQ(true); },
   setTime: v => { S.time = v; if (!world.T) return; applyAtmosphere(); if (groundKey() !== stageGround) { if (state === 'menu') scheduleLoad(); else showMsg('<small>GROUND AND GRIP CHANGE ON THE NEXT STAGE</small>', 1800); } },
@@ -1610,7 +1656,8 @@ function drawSets() {
   $('setTabs').innerHTML = TABS.map(([k, n]) => `<button data-s="${k}" class="${k === setTab ? 'on' : ''}">${n}</button>`).join(''); const top = $('setList').scrollTop; let g = null; $('setList').innerHTML = rowsOf(setTab).map(it => (it.group !== g ? `<h4 class="setg">${g = it.group}</h4>` : '') + rowHTML(it)).join(''); $('setList').scrollTop = top; if (!$('setNote').firstElementChild.textContent) note($('setList').querySelector('.set'));
 }
 function note(el) { const it = el && el.classList?.contains('set') && el.dataset.id && itemOf(el), b = $('setNote'); if (!it || !$('setList').contains(el)) return; b.firstElementChild.textContent = it.n; b.lastElementChild.textContent = typeof it.note === 'function' ? it.note() : it.note || ''; }
-for (const id of ['stageSet', 'carSet', 'pSets', 'setList']) $(id).addEventListener('click', e => { const b = e.target.closest('.set'); if (!b) return; padSetFocus(b, true); const A = [...b.querySelectorAll('.sv > i')]; change(b, e.target.closest('.sv > i') === A[0] ? -1 : 1); });
+for (const id of ['stageSet', 'carSet', 'pSets', 'setList']) $(id).addEventListener('click', e => { const b = e.target.closest('.set'); if (!b) return; padSetFocus(b, true); const u = e.target.closest('u[data-k]'); if (u) { const it = itemOf(b), o = it.opts(), at = o.findIndex(x => x[0] === it.get()); if (+u.dataset.k !== at) change(b, 1); return; } if (e.target.closest('.g')) return; const A = [...b.querySelectorAll('.sv > i')]; change(b, e.target.closest('.sv > i') === A[0] ? -1 : 1); });
+for (const id of ['stageSet', 'carSet', 'pSets', 'setList']) { let on = null; const put = e => { const r = on.box, it = on.it, [a, z, s] = it.range, v = Math.round((a + clamp((e.clientX - r.left) / r.width, 0, 1) * (z - a)) / s) * s; if (v === it.get()) return; it.set(v); fresh(); const row = document.querySelector(`.set[data-id="${it.id}"][data-tab="${it.tab}"]`); if (row) { row.querySelector('.g').style.setProperty('--v', (v - a) / (z - a) * 100 + '%'); row.querySelector('output').textContent = it.range[3](v); } }; $(id).addEventListener('pointerdown', e => { const g = e.target.closest('.g'); if (!g) return; on = { it: itemOf(g.closest('.set')), box: g.getBoundingClientRect() }; put(e); }); addEventListener('pointermove', e => { if (on) put(e); }); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { if (on) { on = null; saveSettings(); drawSets(); } }); }
 $('setTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setTab = b.dataset.s; $('setNote').firstElementChild.textContent = ''; drawSets(); $('setList').scrollTop = 0; });
 const renderTod = () => drawSets(), renderQ = () => drawSets(), renderCams = () => drawSets(), renderModes = () => drawSets(), renderLevel = () => drawSets(), syncChips = () => { drawSets(); $('hUnit').textContent = S.units === 'mph' ? 'MPH' : 'KM/H'; };
 function refreshQ(build) {
@@ -1626,23 +1673,26 @@ function grade() {
 }
 function applyWeather() { const k = S.wxK ?? 1; snowfall.points.count = Math.round((isTouch ? 2000 : 4000) * k); rain.points.count = Math.round((isTouch ? 3000 : 6000) * k); }
 function touchLook() { const r = document.documentElement.style; r.setProperty('--tb', S.tc.size / 100 * (innerWidth < 430 ? 0.8 : Math.min(innerWidth, innerHeight) > 700 ? 1.15 : 1)); r.setProperty('--to', S.tc.op / 100); $('touch').classList.toggle('stick', S.tc.mode === 'stick'); $('touch').classList.toggle('left', !!S.tc.left); }
-function accLook() { const r = document.documentElement.style, b = document.body.classList; r.setProperty('--txt', S.acc.txt); r.setProperty('--hud', S.acc.hud); b.toggle('hv', !!S.acc.hv); b.toggle('still', !!S.acc.still); window.RallyFlash = S.acc.flash; rimU.value = S.acc.hv ? 1.5 : 0.22; world.hvU && (world.hvU.value = S.acc.hv ? 1 : 0); }
+function accLook() { const r = document.documentElement.style, b = document.body.classList; r.setProperty('--third', S.acc.menuW || 0.3333); setTimeout(() => { if (world.T) drawSheet(); }, 0); r.setProperty('--txt', S.acc.txt); r.setProperty('--hud', S.acc.hud); b.toggle('hv', !!S.acc.hv); b.toggle('still', !!S.acc.still); window.RallyFlash = S.acc.flash; rimU.value = S.acc.hv ? 1.5 : 0.22; world.hvU && (world.hvU.value = S.acc.hv ? 1 : 0); }
 
 function renderMenu() { renderChamp(); goLabel(); renderLocs(); renderStageList(); renderCls(); renderCars(); renderStats(); syncChips(); renderSelInfo(); }
 const CODE = { wva: 'WV', oh: 'OH', ri: 'RI', vt: 'VT', sd: 'SD', wy: 'WY', hi: 'HI', de: 'DE', dc: 'DC', gl: 'GRL', aq: 'ATA', nh: 'NH', wvi: 'I-64', chs: 'CRW', cln: 'CLN', isl: 'ISL', swe: 'SWE', fin: 'FIN', mon: 'MCO', wal: 'WAL', ken: 'KEN', gre: 'GRC', jap: 'JPN', chl: 'CHL', sar: 'SAR' };
 function renderLocs() {
-  $('locList').innerHTML = LOCATIONS.map((l, i) => (l.real === true && !REAL[l.dir || 'wv']) || (l.real === 'interstate' && !WVI) ? '' : `<button class="loc${i === S.loc ? ' on' : ''}" data-i="${i}"><i data-c="${CODE[l.id] || l.id.toUpperCase()}" style="background-image:url(tex/s/${(GROUND[l.id] || [])[4] || 'wgravel'}_c.webp);background-color:${l.road.base}"></i><b>${l.name}</b><small>${l.title}</small></button>`).join('');
+  const L = $('locList'), x = L.scrollLeft; L.innerHTML = LOCATIONS.map((l, i) => (l.real === true && !REAL[l.dir || 'wv']) || (l.real === 'interstate' && !WVI) ? '' : `<button class="loc${i === S.loc ? ' on' : ''}" data-i="${i}"><i style="background-image:url(art/r/${l.id}.webp);background-color:${l.road.base}"></i><b>${l.name}</b><small>${l.title}</small></button>`).join(''); L.scrollLeft = x;
 }
 function renderCounties() {
   if (!WV) return; $('ctyName').textContent = WV[S.county].county;
   const q = $('countyFind').value.trim().toLowerCase();
-  $('countyList').innerHTML = WV.map((c, i) => !q || c.county.toLowerCase().includes(q) ? `<button class="chip${i === S.county ? ' on' : ''}" data-c="${i}">${esc(c.county)}</button>` : '').join('');
+  $('countyList').innerHTML = WV.map((c, i) => !q || c.county.toLowerCase().includes(q) ? `<button class="chip${i === S.county ? ' on' : ''}" data-c="${i}">${esc(c.county)}</button>` : '').join('') || `<p class="empty">Nothing here is called “${esc($('countyFind').value.trim())}”. Clear the box to see them all.</p>`;
 }
+function showLoc() { const L = $('locList'), on = L.querySelector('.on'); if (on && !L.classList.contains('all')) L.scrollLeft = on.offsetLeft - L.offsetLeft - (L.clientWidth - on.offsetWidth) / 2; }
+$('allLocs').onclick = () => { const all = $('locList').classList.toggle('all'); $('allLocs').textContent = all ? 'Show fewer' : 'Show all'; showLoc(); };
+$('locList').addEventListener('wheel', e => { const L = $('locList'); if (L.classList.contains('all') || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; const to = L.scrollLeft + e.deltaY; if ((e.deltaY > 0 && L.scrollLeft + L.clientWidth >= L.scrollWidth - 2) || (e.deltaY < 0 && L.scrollLeft <= 0)) return; L.scrollLeft = to; e.preventDefault(); }, { passive: false });
 const setCounty = i => { S.county = (i + WV.length) % WV.length; S.stage = 0; saveSettings(); renderStageList(); renderSelInfo(); scheduleLoad(); };
 function renderStageList() {
   const loc = LOCATIONS[S.loc], wv = isWV() && WV, wvi = isWVI() && WVI;
-  $('stHead').innerHTML = `<span>${esc(loc.name)}</span><span>${wv || wvi ? 'Real roads' : 'Special stages'}</span>`;
-  $('wvBox').hidden = !wv; if (wv) { const u = loc.unit || 'County'; $('countyFind').placeholder = 'Find a ' + u.toLowerCase(); } $('wvCredit').hidden = !(wv || wvi); $('seedRow').hidden = !!(wv || wvi);
+  $('stHead').innerHTML = `<span>Stage</span><span>${wv || wvi ? 'real roads' : 'laid out for this game'}</span>`;
+  $('wvBox').hidden = !wv || WV.length < 2; if (wv) { const u = loc.unit || 'County'; $('countyFind').placeholder = 'Find a ' + u.toLowerCase(); } $('wvCredit').hidden = !(wv || wvi); $('seedRow').hidden = !!(wv || wvi);
   const row = (i, on, name, sub, b, m) => `<button class="stg${on ? ' on' : ''}" data-i="${i}"><span class="n">${i + 1}</span><span class="t">${esc(name)}${sub ? `<br><small>${sub}</small>` : ''}</span><span class="m">${b ? 'Best ' + fmt(b.t) : m}</span></button>`;
   if (wvi) $('stageList').innerHTML = WVI.map((st, i) => row(i, i === S.stage, st.name, `${esc(st.county)} County · oncoming traffic · no speed limit`, bestFor(`wvi-${i}`), st.km.toFixed(1) + ' km')).join('');
   else if (wv) { renderCounties(); $('stageList').innerHTML = WV[S.county].stages.map((st, i) => row(i, i === S.stage, st.name, `${st.near ? 'near ' + esc(st.near) + ' · ' : ''}${st.surface}`, bestFor(`${realKey()}-${S.county}-${i}`), st.km.toFixed(1) + ' km')).join(''); }
@@ -1650,33 +1700,35 @@ function renderStageList() {
   setStuds();
 }
 let clsSel = CARS[S.car].cls;
-function renderCls() { $('clsRow').innerHTML = Object.entries(CLASSES).map(([k, c]) => `<button class="chip${clsSel === k ? ' on' : ''}" data-c="${k}">${c.name}</button>`).join(''); }
+function renderCls() { $('clsRow').innerHTML = Object.entries(CLASSES).map(([k, c]) => { const car = CARS.find(x => x.cls === k); return `<button class="chip${clsSel === k ? ' on' : ''}" data-c="${k}">${car ? outline(car, 'k') : ''}${c.name}</button>`; }).join(''); }
 // each car's own side view, from the same outline its body is built from, in its own paint
-function outline(c) {
-  const st = STYLES[c.style] || STYLES[{ ct: 'sedan', sp: 'coupe', ow: 'wedge', ka: 'buggy', mb: 'buggy', wk: 'van', st: 'trophy', fm: 'pickup', sf: 'super' }[c.cls]] || STYLES.sedan, k = 34, L = st.L * k, H = st.H * k, x = u => ((1 - u) * L).toFixed(1), y = v => (H - v * H).toFixed(1), P = a => a.map(p => x(p[0]) + ',' + y(p[1])).join(' '), r = st.r * k, w = u => `<circle cx="${x(u)}" cy="${(H - r * 0.94).toFixed(1)}" r="${r.toFixed(1)}" fill="#141414"/><circle cx="${x(u)}" cy="${(H - r * 0.94).toFixed(1)}" r="${(r * 0.55).toFixed(1)}" fill="#cfcabd"/>`, id = 'o' + CARS.indexOf(c);
-  return `<svg viewBox="-4 -4 ${L + 8} ${H + 8}" preserveAspectRatio="xMidYMax meet"><clipPath id="${id}"><polygon points="${P(st.body)}"/></clipPath><polygon points="${P(st.cabin)}" fill="#23282d"/><polygon points="${P(st.body)}" fill="${c.colors[0]}" stroke="#1a1917" stroke-width="1.6"/><g clip-path="url(#${id})"><rect x="0" y="${y(0.34)}" width="${L}" height="${H * 0.13}" fill="${c.colors[1]}"/><rect x="0" y="${y(0.2)}" width="${L}" height="${H * 0.05}" fill="${c.colors[2] || c.colors[1]}"/></g>${w(st.fu)}${w(st.ru)}</svg>`;
+function outline(c, u = 'o') {
+  const st = STYLES[c.style] || STYLES[{ ct: 'sedan', sp: 'coupe', ow: 'wedge', ka: 'buggy', mb: 'buggy', wk: 'van', st: 'trophy', fm: 'pickup', sf: 'super' }[c.cls]] || STYLES.sedan, k = 34, L = st.L * k, H = st.H * k, x = u => ((1 - u) * L).toFixed(1), y = v => (H - v * H).toFixed(1), P = a => a.map(p => x(p[0]) + ',' + y(p[1])).join(' '), r = st.r * k, w = u => `<circle cx="${x(u)}" cy="${(H - r * 0.94).toFixed(1)}" r="${r.toFixed(1)}" fill="#16242e"/><circle cx="${x(u)}" cy="${(H - r * 0.94).toFixed(1)}" r="${(r * 0.55).toFixed(1)}" fill="#c9d3d8"/>`, id = u + CARS.indexOf(c);
+  return `<svg viewBox="-4 -4 ${L + 8} ${H + 8}" preserveAspectRatio="xMidYMax meet"><clipPath id="${id}"><polygon points="${P(st.body)}"/></clipPath><polygon points="${P(st.cabin)}" fill="#33444f"/><polygon points="${P(st.body)}" fill="${c.colors[0]}" stroke="#16242e" stroke-width="1.6"/><g clip-path="url(#${id})"><rect x="0" y="${y(0.34)}" width="${L}" height="${H * 0.13}" fill="${c.colors[1]}"/><rect x="0" y="${y(0.2)}" width="${L}" height="${H * 0.05}" fill="${c.colors[2] || c.colors[1]}"/></g>${w(st.fu)}${w(st.ru)}</svg>`;
 }
 function renderCars() {
   $('clsName').innerHTML = `<span>${CLASSES[clsSel].name}</span><span>${CLASSES[clsSel].era}</span>`;
-  $('carList').innerHTML = CARS.map((c, i) => c.cls !== clsSel ? '' : `<button class="car${i === S.car ? ' on' : ''}" data-i="${i}">${outline(c)}<b>${c.name}</b><small>${CLASSES[c.cls].era} · ${c.drive || CLASSES[c.cls].drive}</small></button>`).join('');
+  $('carList').innerHTML = CARS.map((c, i) => c.cls !== clsSel ? '' : `<button class="car${i === S.car ? ' on' : ''}" data-i="${i}">${outline(c)}<b>${c.name}</b><small>${Math.round(CLASSES[c.cls].kw * (c.kw || 1) * 1.341)} hp</small></button>`).join('');
 }
 function renderStats() {
   const c = CARS[S.car], k = CLASSES[c.cls], kw = k.kw * (c.kw || 1), mass = k.mass * (c.mass || 1), grip = k.grip * (c.grip || 1);
   const rows = [['Power', kw / 400, Math.round(kw * 1.341) + ' hp'], ['Weight', mass / 1300, Math.round(mass) + ' kg'], ['Power/weight', (kw / mass) / 0.36, (kw / mass * 1000 / 1000).toFixed(2)], ['Grip', (grip - 0.8) / 0.3, Math.round(grip * 100)], ['Top speed', estimateTop(c, k, c.cls) / 60, '≈' + Math.round(estimateTop(c, k, c.cls) * 3.6) + ' km/h']];
-  $('carStats').innerHTML = rows.map(([a, v, t]) => `<div class="stat"><span>${a}</span><i><s style="width:${clamp(v, 0.05, 1) * 100}%"></s></i><em>${t}</em></div>`).join('') + `<div class="stat"><span>Drive</span><span style="grid-column:span 2">${c.drive || k.drive} · ${k.gears === 1 ? 'single-speed electric' : k.gears + '-speed sequential'} · ${Math.round(classModel(c.cls).fwdBias * 100)}% front weight</span></div>` + (S.liteCars && carMesh && carMesh.lite ? `<p class="ptxt">This car: ${carMesh.lite.before} parts drawn as ${carMesh.lite.after}.</p>` : '');
+  $('carName').textContent = c.name; $('carSub').textContent = `${k.name} · ${c.drive || k.drive} · ${k.gears === 1 ? 'single-speed electric' : k.gears + '-speed sequential'} · ${Math.round(classModel(c.cls).fwdBias * 100)}% of the weight in front`;
+  $('carStats').innerHTML = rows.map(([a, v, t]) => `<div class="stat"><span>${a}</span><i><s style="width:${clamp(v, 0.02, 1) * 100}%"></s></i><em>${t}</em></div>`).join('') + (S.liteCars && carMesh && carMesh.lite ? `<p class="ptxt">This car: ${carMesh.lite.before} parts drawn as ${carMesh.lite.after}.</p>` : '');
 }
 function renderSelInfo() {
+  if (champTab()) { const sv = seasonNow(), r = sv && !sv.done && sv.rounds[sv.round]; $('selInfo').innerHTML = r ? `<b>${esc(LOCATIONS.find(l => l.id === r.loc).name)}</b><span>Round ${sv.round + 1} of ${sv.rounds.length} · stage ${sv.stage + 1} of ${r.n}</span><span>${esc(CARS[sv.car].name)}</span>` : `<b>${sv ? 'Season finished' : 'A new season'}</b><span>${esc((CUPS[S.season] || CUPS.sprint).note)}</span><span>${esc(CARS[S.car].name)}</span>`; return; }
   const loc = LOCATIONS[S.loc], here = world.T && world.loc.id === loc.id, best = bestFor(stageKey()), km = here ? ((world.finishS - world.startS) / 1000).toFixed(2) : null;
-  $('selInfo').innerHTML = `<b>${esc(loc.name)} · ${esc(stageName())}</b><div class="trip">${km ? `<em>${km}</em><span>km</span>` : ''}<em>${best ? fmt(best.t) : '-:--.--'}</em><span>best</span></div><div>${esc(CARS[S.car].name)} · ${esc(here ? world.loc.surface : loc.surface)}</div>`;
+  $('selInfo').innerHTML = `<b>${esc(stageName())}</b><span>${esc(loc.name)}${km ? ' · ' + km + ' km' : ''} · ${esc(CARS[S.car].name)}</span><span>${best ? 'Your best ' + fmt(best.t) : 'Not driven yet'}</span>`;
 }
 let loadTimer = 0;
-const scheduleLoad = () => { clearTimeout(loadTimer); loadTimer = setTimeout(loadStage, 220); };
+const scheduleLoad = () => { toLoad = true; wantStart = false; goLabel(); clearTimeout(loadTimer); loadTimer = setTimeout(loadStage, 220); };
 let menuTab = 'stage';
 $('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; menuTab = b.dataset.tab;
   for (const x of $('tabs').children) x.classList.toggle('on', x === b);
   for (const t of ['stage', 'champ', 'car', 'opts']) $('tab-' + t).hidden = t !== b.dataset.tab;
-  if (b.dataset.tab === 'champ') renderChamp(); goLabel(); promptKey = '';
+  if (b.dataset.tab === 'champ') renderChamp(); goLabel(); renderSelInfo(); promptKey = ''; sheet.reset(); if (menuTab === 'stage') { sheet.draw(); showLoc(); } rig.init = false;
 });
 const sameList = () => { const i = document.activeElement; return i; };
 $('locList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const prev = S.loc; S.loc = +b.dataset.i; useReal(prev); S.stage = 0; S.seed = null; saveSettings(); renderMenu(); scheduleLoad(); });
@@ -1691,10 +1743,11 @@ $('carList').addEventListener('click', e => { const b = e.target.closest('button
 S.snd = { ...SOUND_DEFAULTS, ...(S.snd || {}) }; audio.setMix(S.snd);
 try { window.speechSynthesis?.addEventListener?.('voiceschanged', drawSets); } catch (e) { /* no speech */ }
 const off = setupOffline(store, () => { if (setTab === 'gam') { note(padFocus); } });
-$('goBtn').onclick = () => { if (building) return; if (champTab()) champGo(); else startRace(); };
+$('goBtn').onclick = () => { if (champTab()) { if (!building) champGo(); } else if (building || toLoad) { wantStart = !wantStart; goLabel(); } else startRace(); };
 $('champBody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'chDrop') { const sv = store.get('season', null), drop = () => { store.set('season', null); renderChamp(); goLabel(); padSetFocus(padTop($('tab-champ'))); }; if (sv && !sv.done) ask('Abandon this season?', 'Its points are lost.', 'Abandon', 'Keep driving', drop); else drop(); return; }
-  if (b.parentNode.id === 'chLen') { S.season = b.dataset.v; saveSettings(); } else if (b.parentNode.id === 'chLvl') { S.level = b.dataset.v; saveSettings(); renderLevel(); } renderChamp(); goLabel(); });
+  if (b.id === 'chCar') { $('tabs').querySelector('[data-tab="car"]').click(); return; }
+  if (b.parentNode.id === 'chLen') { S.season = b.dataset.v; saveSettings(); } else if (b.parentNode.id === 'chLvl') { S.level = b.dataset.v; saveSettings(); renderLevel(); } renderChamp(); goLabel(); renderSelInfo(); });
 $('pResume').onclick = () => setPaused(false);
 $('pSettings').onclick = () => pauseSettings(true); $('pSetBack').onclick = () => pauseSettings(false);
 $('pRestart').onclick = () => { if (building) return; ask('Start this stage again?', 'The clock goes back to zero.', 'Restart', 'Carry on', () => { setPaused(false); startRace(); }, { safe: false }); };
@@ -1716,15 +1769,15 @@ async function squeeze(text, back) { const T = back ? 'DecompressionStream' : 'C
 async function saveOut() { saveSettings(); const o = {}; try { for (const k of Object.keys(localStorage)) if (k.startsWith('apexrallybeta.') && !/\.(starting|offline)$/.test(k)) o[k.slice(14)] = localStorage.getItem(k); } catch (e) { /* blocked */ } const code = (window.CompressionStream ? 'ARB1:' : 'ARB0:') + await squeeze(JSON.stringify(o)); const f = async () => { try { await navigator.clipboard.writeText(code); $('askP').textContent = 'Copied. Paste it somewhere safe.'; } catch (e) { $('askX').select(); try { document.execCommand('copy'); $('askP').textContent = 'Copied. Paste it somewhere safe.'; } catch (x) { $('askP').textContent = 'Select the text and copy it.'; } } }; f.keep = true; ask('Save code', 'Best times, ghosts, season and settings.', 'Copy', 'Done', f, { text: code, safe: false }); }
 function saveIn() { const f = async v => { try { v = v.trim(); if (!/^ARB[01]:/.test(v)) throw 0; const o = JSON.parse(v[3] === '1' ? await squeeze(v.slice(5), true) : v.slice(5)); if (!o || typeof o !== 'object' || !o.settings) throw 0; for (const [k, t] of Object.entries(o)) if (typeof t === 'string' && /^(settings|season|ghostKeys|noask|asked|lastq|moved|best\.[\w.-]+)$/.test(k)) { JSON.parse(t); localStorage.setItem('apexrallybeta.' + k, t); } leaving = true; location.reload(); } catch (e) { $('askP').textContent = 'That is not a whole Apex Rally Beta code. Nothing was changed.'; } }; f.keep = true; ask('Restore from a code', 'Paste the code. It takes the place of what is saved here.', 'Restore', 'Cancel', f, { text: '', safe: false }); $('askX').focus(); }
 const INFO = () => `<h2>What drives the car</h2><p>${countParameters(Object.keys(CLASSES), Object.keys(STYLES))} tuned values drive the physics: air density by altitude, quadratic and sideways aero drag, rolling resistance and loose-surface plowing, engine braking, turbo lag, active centre and limited-slip differentials, weight distribution, progressive springs, bump and rebound damping, anti-roll bars, Ackermann steering, toe and camber, tyre load sensitivity, relaxation, temperature and wear, loose road edges and ice or mud patches, brake bias, heat and fade, damage, and hill hold.</p><p>Every category has its own engine, built cylinder by cylinder in its real firing order (inline 3, 4, 5 and 6, flat-4, V6, cross-plane V8, V10, diesels and electric), ringing through its own exhaust.</p><h4>Drawing</h4><p>${renderer.backend.isWebGPUBackend ? 'Rendering with WebGPU.' : S.renderer === 'webgl' ? 'Rendering with WebGL 2, as chosen.' : 'Rendering with WebGL 2, because this browser doesn’t offer WebGPU.'} ${world.gpu && world.gpu.ok ? `WebGPU compute is on (${esc(world.gpu.name)}).` : 'Stages are built in JavaScript.'} Last terrain build: ${Math.round(world.terrainMs || 0)} ms. Picture: ${Math.round(innerWidth * pr)} × ${Math.round(innerHeight * pr)}.</p>`;
-const CREDITS = `<h2>Credits</h2><h4>Produced by Jack Orville Rose Jr</h4><h4>Roads</h4><p>Real roads from OpenStreetMap. Map data © OpenStreetMap contributors, under the Open Database License: openstreetmap.org/copyright. Hills, scenery and traffic are generated.</p><h4>Photographed surfaces, leaves and bark</h4><p>Poly Haven and ambientCG, CC0. Some leaves and bark by Daniel Greenheck (EZ-Tree), MIT.</p><h4>Vehicles</h4><p>Street, Sports, Open-wheel, Kart, Motorbike, Service, Stadium Truck, Farm and Sci-fi cars are free 3D models: Kenney (kenney.nl, CC0 and MIT), Kay Lousberg (KayKit, CC0), Quaternius (CC0), Cesium Milk Truck by Cesium (CC BY 4.0), Car Concept by Eric Chadwick / Darmstadt Graphics Group (CC BY 4.0), Toy Car by Guido Odendahl and Eric Chadwick (CC0), Truck Town meshes by Godot Engine contributors (MIT). The full list is in models/CREDITS.txt.</p><h4>Film looks</h4><p>Lemo-Opuscar by Lemomo (LemoLab), adapted as a live filter: style documents CC BY-NC 4.0, code MIT.</p><h4>Engine and lettering</h4><p>three.js, MIT. Barlow and DSEG, SIL Open Font License.</p><p>Everything else, and every licence, is in LICENSES.txt beside the game. Sponsors and drivers are invented.</p>`;
+const CREDITS = `<h2>Credits</h2><h4>Produced by Jack Orville Rose Jr</h4><h4>Roads</h4><p>Real roads from OpenStreetMap. Map data © OpenStreetMap contributors, under the Open Database License: openstreetmap.org/copyright. Hills, scenery and traffic are generated.</p><h4>Photographed surfaces, leaves and bark</h4><p>Poly Haven and ambientCG, CC0. Some leaves and bark by Daniel Greenheck (EZ-Tree), MIT.</p><h4>Vehicles</h4><p>Street, Sports, Open-wheel, Kart, Motorbike, Service, Stadium Truck, Farm and Sci-fi cars are free 3D models: Kenney (kenney.nl, CC0 and MIT), Kay Lousberg (KayKit, CC0), Quaternius (CC0), Cesium Milk Truck by Cesium (CC BY 4.0), Car Concept by Eric Chadwick / Darmstadt Graphics Group (CC BY 4.0), Toy Car by Guido Odendahl and Eric Chadwick (CC0), Truck Town meshes by Godot Engine contributors (MIT). The full list is in models/CREDITS.txt.</p><h4>Film looks</h4><p>Lemo-Opuscar by Lemomo (LemoLab), adapted as a live filter: style documents CC BY-NC 4.0, code MIT.</p><h4>Engine and lettering</h4><p>three.js, MIT. Barlow, SIL Open Font License.</p><p>Everything else, and every licence, is in LICENSES.txt beside the game. Sponsors and drivers are invented.</p>`;
 const CONTROLS = () => `<h2>Controls</h2><div class="keys">${[['KeyW', 'Throttle, also ↑'], ['KeyS', 'Brake, hold to reverse, also ↓'], ['KeyA', 'Steer left, also ←'], ['KeyD', 'Steer right, also →'], ['Space', 'Handbrake'], ['KeyV', 'Next camera, with Shift the previous one (325 views in 3D, including the TV drone; 2D has the same 325 plus 6 flat ones)'], ['Digit0', 'Back to the first view, also Home'], ['BracketLeft', 'Previous film look'], ['BracketRight', 'Next film look'], ['KeyT', 'Switch between 3D and 2D'], ['KeyR', 'Reset to road (+5 s)'], ['Escape', 'Pause, also P'], ['KeyH', 'Hide the readouts'], ['KeyF', 'Show the frame rate'], ['KeyE', 'Shift up (manual gears)'], ['KeyQ', 'Shift down'], ['KeyL', 'Headlights'], ['KeyI', 'Wipers'], ['KeyJ', 'Change a punctured tyre (stopped)'], ['KeyB', 'Look back (hold)'], ['KeyK', 'Cutaway: see the cockpit, boot and engine bay']].map(([k, t]) => `<kbd>${capOf(k)}</kbd><span>${t}</span>`).join('')}</div><h4>Controller</h4><div class="keys">${Object.entries(PADNAMES).map(([k, n]) => `<kbd>${NAMES[brand()][padMap()[k]] || { 12: 'D-pad up', 13: 'D-pad down', 14: 'D-pad left', 15: 'D-pad right' }[padMap()[k]] || ['Cross', 'Circle', 'Square', 'Triangle'][padMap()[k]] || padMap()[k]}</kbd><span>${n}</span>`).join('')}<kbd>Sticks</kbd><span>Steer with the left, look with the right</span></div><h4>Replays</h4><p>A pause · LT / RT rewind / forward · D-pad left / right slower / faster · B exit</p><h4>Photo mode</h4><p>Left stick move · right stick look · LT / RT down / up · LB / RB roll · X camera mode · Y reset camera · D-pad down cutaway · View show or hide help · B exit. With a mouse or a finger: drag to orbit, scroll or pinch to zoom.</p>`;
-function titleGo() { if ($('title').hidden) return; $('title').hidden = true; $('menu').hidden = false; audio.init(); audio.setMuted(!S.sound); padSetFocus(dev === 'mouse' || dev === 'touch' ? null : padStart($('menu'))); promptKey = ''; }
+function titleGo() { if ($('title').hidden) return; $('title').hidden = true; $('menu').hidden = false; drawSheet(); showLoc(); audio.init(); audio.setMuted(!S.sound); padSetFocus(dev === 'mouse' || dev === 'touch' ? null : padStart($('menu'))); promptKey = ''; }
 $('title').addEventListener('click', titleGo);
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveSettings(); if (document.hidden && (state === 'race' || state === 'countdown')) setPaused(true); });
 let sizeT = 0; // a window being dragged asks for a new size many times a second: the drawing surfaces are made again once, when it settles
 addEventListener('resize', () => { if (!innerWidth || !innerHeight) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); fresh(); clearTimeout(sizeT); sizeT = setTimeout(resized, 140); });
-function resized() { if (!innerWidth || !innerHeight) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); fresh(); const k = pr / prMax; prMax = prFor(Q); pr = prMax * k; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); touchLook(); texelU.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
+function resized() { if (!innerWidth || !innerHeight) return; drawSheet(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); fresh(); const k = pr / prMax; prMax = prFor(Q); pr = prMax * k; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); touchLook(); texelU.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
 
 // keep the player's choices across a republish
 window.claude?.hot?.snapshot?.(() => ({ ...S }));
@@ -1758,7 +1811,7 @@ async function start(data) {
   bootProg(1, 'Ready');
   renderMenu();
   state = 'menu'; store.set('starting', 0);
-  $('title').hidden = false; padSetFocus(null);
+  $('title').hidden = false; drawSheet(); padSetFocus(null);
   $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 260);
   window.__apex = { THREE, world, get veh() { return veh; }, get lights() { return lightsSet; }, get tyreT() { return tyreT; }, input, startRace, get state() { return state; }, renderer, camera, scene, get pipeline() { return pipeline; }, webgpu, setQ: k => { S.quality = k; },
     advance(sec, draw = true, h = 1 / 60) { manual = true; const n = Math.round(sec / h); for (let i = 0; i < n; i++) tick(h, false); if (draw) tick(h, true); },

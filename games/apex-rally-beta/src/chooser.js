@@ -21,9 +21,10 @@ function why(id) { if (!device.gl && !device.gpu) return 'This browser has no 3D
 let S = get('settings', {}) || {}; if ((S.defv || 0) < 4 && !device.touch) S.quality = 'clean'; // the new first choice, once
 let sel = 0, keep = !!get('noask', false), gone = false, hold = null;
 const list = $('chList');
-list.innerHTML = LEVELS.map(([id, n, t, z, px], i) => { const no = why(id); return `<button class="lv${no ? ' no' : ''}" data-i="${i}" ${no ? 'aria-disabled="true"' : ''}><b>${n}</b><span>${no || t}</span><em>${no ? '' : (px ? `up to ${px}p` : '') }<i>${no ? '' : SIZE[z] + ' MB'}</i></em>${id === best && !no ? '<u>Recommended</u>' : ''}</button>`; }).join('');
+list.innerHTML = LEVELS.map(([id, n, t, z, px], i) => { const no = why(id); return `<button class="lv${no ? ' no' : ''}" data-i="${i}" ${no ? 'aria-disabled="true"' : ''}><b>${n}</b><span>${no || t}</span><em>${no ? '' : (px ? `up to ${px === 2160 ? '4K' : px + 'p'}` : '') }<i>${no ? '' : SIZE[z] + ' MB'}</i></em>${id === best && !no ? '<u>Recommended</u>' : ''}</button>`; }).join('');
 const items = [...list.children, $('chKeep')];
-const focus = i => { sel = Math.max(0, Math.min(items.length - 1, i)); items.forEach((b, k) => b.classList.toggle('f', k === sel)); items[sel].focus({ preventScroll: true }); items[sel].scrollIntoView({ block: 'nearest' }); };
+const PIC = { auto: 'medium' };
+const focus = i => { const lv = LEVELS[Math.min(i, LEVELS.length - 1)]; if (lv && i < LEVELS.length) $('choose').style.backgroundImage = `url(art/level-${PIC[lv[0]] || lv[0]}.jpg)`; sel = Math.max(0, Math.min(items.length - 1, i)); items.forEach((b, k) => b.classList.toggle('f', k === sel)); items[sel].focus({ preventScroll: true }); items[sel].scrollIntoView({ block: 'nearest' }); };
 const setKeep = v => { keep = v; $('chKeep').classList.toggle('on', keep); };
 $('chWhy').textContent = !device.gl && !device.gpu ? 'Apex Rally needs WebGL 2 or WebGPU. Turn on hardware acceleration in the browser’s settings, or try another browser.' : failed ? 'The last start did not reach the menu, so Quick is picked for you.' : 'You can change this later under Settings.';
 const last = LEVELS.findIndex(l => l[0] === (failed ? 'low' : S.quality)), start = last >= 0 && get('asked', false) && !why(LEVELS[last][0]) ? last : LEVELS.findIndex(l => l[0] === best);
