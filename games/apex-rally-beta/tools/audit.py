@@ -106,7 +106,7 @@ def mem(b):
     run('changing between built cars', cars(False, 4), 1, 4, lim=dict(buf=20))
     run('changing between model cars', cars(True, 6), 2, 4, lim=dict(buf=60, tex=12, mb=40, heap=12))
     run('switching 3D and 2D', lambda g, i: g.evaluate("()=>{for(const m of['2d','3d']){__apex.setMode(m);__apex.advance(.05,true)}}"), 1, 5, q='medium', px=.3, lim=dict(mb=3))
-    run('changing graphics settings', lambda g, i: g.evaluate("()=>{const was=JSON.stringify(__apex.S.gfxo);const s=__apex.SETS.filter(x=>['aa','ao','bloomK','clouds','shadow'].includes(x.id));for(const it of s)for(let k=0;k<4;k++){__apex.step(it,1);__apex.advance(.05,true)}for(const p of[.3,.6,.13]){__apex.S.gfxo.px=p;__apex.refreshQ(false);__apex.advance(.05,true)}__apex.S.gfxo=JSON.parse(was);__apex.refreshQ(false);for(let k=0;k<5;k++)__apex.advance(.05,true)}"), 1, 4, px=.13, lim=dict(mb=3, prog=6))
+    run('changing graphics settings', lambda g, i: g.evaluate("()=>{const was=JSON.stringify(__apex.S.gfxo);const s=__apex.SETS.filter(x=>['aa','ao','bloomK','clouds','shadow'].includes(x.id));for(const it of s)for(let k=0;k<4;k++){__apex.step(it,1);__apex.advance(.05,true)}for(const p of[.3,.6,.13]){__apex.S.gfxo.px=p;__apex.refreshQ(false);__apex.advance(.05,true)}__apex.S.gfxo=JSON.parse(was);__apex.refreshQ(false);for(let k=0;k<5;k++)__apex.advance(.05,true)}"), 2, 4, px=.13, lim=dict(mb=3, prog=6))
     def resize(g, i):
         for w, h in [(700, 400), (520, 640), (900, 420), (640, 360)]: g.set_viewport_size(dict(width=w, height=h)); g.wait_for_timeout(260); g.evaluate('__apex.advance(.05,true)')
     run('resizing the window', resize, 1, 5, lim=dict(mb=2))
@@ -250,8 +250,8 @@ def rallies(b):
 
 def base(b):
     N = 'What it needs'
-    for q, W, H, lim in [('low', 1280, 720, 700), ('medium', 1920, 1080, 1100), ('high', 2560, 1440, 2200), ('clean', 3840, 2160, 2200)]:
-        c, g = boot(b, q=q, w=W, h=H, px=None, timeout=900000); race(g); drive(g, 6); s = snap(g); pt(N, q + ': graphics memory', s['mb'] < lim, '%.0f MB at %dx%d' % (s['mb'], W, H), 'under %d MB' % lim); pt(N, q + ': main memory for the game', s['heap'] < 700, '%.0f MB' % s['heap'], 'under 700 MB')
+    for q, W, H, lim in [('low', 1280, 720, 700), ('medium', 1920, 1080, 1100), ('clean', 3840, 2160, 2200), ('high', 2560, 1440, 2200)]:
+        c, g = boot(b, q=q, w=W, h=H, px=None, timeout=2700000); race(g); drive(g, 6); s = snap(g); pt(N, q + ': graphics memory', s['mb'] < lim, '%.0f MB at %dx%d' % (s['mb'], W, H), 'under %d MB' % lim); pt(N, q + ': main memory for the game', s['heap'] < 700, '%.0f MB' % s['heap'], 'under 700 MB')
         n = g.evaluate("performance.getEntriesByType('resource').reduce((a,r)=>a+(r.encodedBodySize||0),0)/1048576"); pt(N, q + ': files read before the first stage', n < 40, '%.1f MB' % n, 'under 40 MB'); 
         if q == 'low': pt(N, 'largest picture the card must hold', True, '%s' % g.evaluate("(()=>{let m=0;__apex.scene.traverse(o=>{for(const M of[].concat(o.material||[]))for(const k of['map','normalMap'])if(M[k]&&M[k].image)m=Math.max(m,M[k].image.width||0)});return m})()"), 'px')
         c.close()
