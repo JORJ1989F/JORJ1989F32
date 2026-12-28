@@ -1,0 +1,33 @@
+Apex Rally Beta
+Produced by Jack Orville Rose Jr
+
+The game, its stages, rules, driving, cars, rivals, sounds, menus and logo were made for this library. Sponsors and drivers
+are invented. It also uses the work below. Nothing is loaded from other servers while you play.
+
+THREE.JS (vendor/three)
+3D graphics, r187. Copyright three.js authors. MIT License, in vendor/three/LICENSE. https://threejs.org
+
+REAL ROADS (data/)
+Road shapes from OpenStreetMap. Map data (c) OpenStreetMap contributors, under the Open Database License 1.0.
+https://www.openstreetmap.org/copyright   Hills, scenery and traffic are generated.
+
+PHOTOGRAPHED SURFACES (tex/)
+From Poly Haven, https://polyhaven.com, and ambientCG, https://ambientcg.com, released under CC0 1.0 Universal (public domain):
+https://creativecommons.org/publicdomain/zero/1.0/
+They were evened out, retoned and repacked. Some, such as sand, ice, snow, water and small plants, were painted in code.
+
+EZ-TREE (some of tex/leaf)
+Bark and some leaf pictures, by Daniel Greenheck. MIT License, in vendor/LICENSE-ez-tree.txt. https://github.com/dgreenheck/ez-tree
+
+VEHICLE MODELS (models/)
+Kenney, Kay Lousberg, Quaternius, Khronos glTF sample assets (Cesium; Eric Chadwick, Darmstadt Graphics Group; Guido Odendahl)
+and Godot Engine contributors. Each one is listed with its license in models/CREDITS.txt, and the texts are in models/licenses.
+Cesium Milk Truck and Car Concept are CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+FILM LOOKS (lemo-opuscar/)
+Lemo-Opuscar by Lemomo (LemoLab), adapted as a live filter. Style documents CC BY-NC 4.0, code MIT.
+The license texts are in the lemo-opuscar folder.
+
+LETTERING (fonts/)
+Barlow and Barlow Condensed, SIL Open Font License 1.1, in fonts/OFL-Barlow.txt.
+DSEG7 Classic by keshikan, SIL Open Font License 1.1, in fonts/DSEG-LICENSE.txt.
