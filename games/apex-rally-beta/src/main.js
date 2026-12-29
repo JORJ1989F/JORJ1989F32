@@ -220,7 +220,7 @@ function makePipeline() {
   { // the grade, on the finished picture: contrast about middle grey, colour, then the player's own brightness, contrast and colour
     let g = out.rgb; const l0 = luminance(g); g = mix(vec3(l0), g, satU.mul(userU.z)); g = g.sub(0.46).mul(conU.mul(userU.y)).add(0.46); g = max(g, vec3(0)).pow(vec3(userU.x)); g = vec3(dot(g, cvU[0]), dot(g, cvU[1]), dot(g, cvU[2])); out = vec4(g.clamp(0, 1), 1); }
   if (Q.fxaa) out = fxaa(out);
-  pipeline = new THREE.RenderPipeline(renderer);
+  pipeline = new THREE.RenderPipeline(renderer); pipeline.scenePass = scenePass;
   pipeline.outputColorTransform = false;
   pipeline.outputNode = out;
 }
@@ -1399,7 +1399,7 @@ function tick(dt, draw) {
   input.update(dt); tyreTick(dt); audio.setInside(!isFlat() && !photo && state !== 'menu' && (CAMS[camNow()] || {}).t === 'mount');
   if (window.RallyExtras) RallyExtras.setInside(!isFlat() && state !== 'menu' && !photo && (CAMS[camNow()] || {}).t === 'mount' && !/back|rear/i.test((CAMS[camNow()] || {}).name || '') && !camTurn.yaw);
   const loc = world.loc;
-  if (!world.T || !veh || building) { if (draw) pipeline.render(); return; }
+  if (!world.T || !veh || building) { if (draw) { behindMenu(); pipeline.render(); } return; }
 
   if (state === 'replay' && !paused) {
     replay.t = Math.max(0, replay.t + dt * (replay.hold ? 0 : RATES[replay.ri ?? 2]) + dt * (replay.scrub || 0));
@@ -1580,7 +1580,7 @@ function tick(dt, draw) {
 
   if (!draw) return;
   drawCars();
-  drawn++; pipeline.render(); if (sweepAt && drawn > sweepAt + 1) sweep(); clearGone(performance.now());
+  drawn++; behindMenu(); pipeline.render(); if (sweepAt && drawn > sweepAt + 1) sweep(); clearGone(performance.now());
   if (renderer.backend.isWebGPUBackend && !manual) { const t = gpuBusy = performance.now(); renderer.backend.device.queue.onSubmittedWorkDone().then(() => { if (gpuBusy === t) gpuBusy = 0; }, () => { gpuBusy = 0; }); }
   Looks && Looks.frame(renderer.domElement); // Lemo-Opuscar film look, drawn over the frame just rendered
 
@@ -1640,6 +1640,14 @@ const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 let setTab = 'gfx', camGroup = null;
 // ---------------- the map sheet ----------------
 if (isTouch) $('titleGo').textContent = 'Tap to start';
+// The title and the menus are solid, so the part of the picture behind them is not drawn at all. A little past the edge still is, for effects
+// that look at their neighbours. Nothing in the part you see changes
+let clipped = 0;
+function behindMenu() {
+  const box = $('menu').hidden ? $('title') : $('menu'), W = box.hidden || !sideMenu() || window.__noclip ? 0 : Math.max(0, box.offsetWidth - 48), pass = pipeline.scenePass;
+  const k = renderer.getPixelRatio(); if (W) pass.setScissor(Math.floor(W * k), 0, Math.ceil((innerWidth - W) * k) + 1, Math.ceil(innerHeight * k)); else if (clipped || pass._scissor) pass.setScissor(null);
+  if (W || clipped) { renderer.setScissor(W, 0, innerWidth - W, innerHeight); renderer.setScissorTest(W > 0); } clipped = W;
+}
 const sideMenu = () => !matchMedia('(max-width: 700px) and (orientation: portrait)').matches;
 let recce = -1, recceAt = 0, recceNew = false; const recceLook = new THREE.Vector3();
 const sheet = makeSheet({ map: $('mapG'), over: $('mapO'), prof: $('mapP'), world: () => world, on: () => !building && state === 'menu', go: i => { if (i >= 0 && (recce < 0 || Math.abs(i - recceAt) > 220)) { recceAt = i; recceNew = true; } recce = i; },
@@ -1681,7 +1689,7 @@ function grade() {
 }
 function applyWeather() { const k = S.wxK ?? 1; snowfall.points.count = Math.round((isTouch ? 2000 : 4000) * k); rain.points.count = Math.round((isTouch ? 3000 : 6000) * k); }
 function touchLook() { const r = document.documentElement.style; r.setProperty('--tb', S.tc.size / 100 * (innerWidth < 430 ? 0.8 : Math.min(innerWidth, innerHeight) > 700 ? 1.15 : 1)); r.setProperty('--to', S.tc.op / 100); $('touch').classList.toggle('stick', S.tc.mode === 'stick'); $('touch').classList.toggle('left', !!S.tc.left); }
-function accLook() { const r = document.documentElement.style, b = document.body.classList; r.setProperty('--third', S.acc.menuW || 0.42); setTimeout(() => { if (world.T) drawSheet(); }, 0); r.setProperty('--txt', S.acc.txt); r.setProperty('--hud', S.acc.hud); b.toggle('hv', !!S.acc.hv); b.toggle('still', !!S.acc.still); window.RallyFlash = S.acc.flash; rimU.value = S.acc.hv ? 1.5 : 0.22; world.hvU && (world.hvU.value = S.acc.hv ? 1 : 0); }
+function accLook() { const r = document.documentElement.style, b = document.body.classList; r.setProperty('--third', S.acc.menuW || 0.44); setTimeout(() => { if (world.T) drawSheet(); }, 0); r.setProperty('--txt', S.acc.txt); r.setProperty('--hud', S.acc.hud); b.toggle('hv', !!S.acc.hv); b.toggle('still', !!S.acc.still); window.RallyFlash = S.acc.flash; rimU.value = S.acc.hv ? 1.5 : 0.22; world.hvU && (world.hvU.value = S.acc.hv ? 1 : 0); }
 
 function renderMenu() { renderChamp(); goLabel(); renderLocs(); renderStageList(); renderCls(); renderCars(); renderStats(); syncChips(); renderSelInfo(); }
 const CODE = { wva: 'WV', oh: 'OH', ri: 'RI', vt: 'VT', sd: 'SD', wy: 'WY', hi: 'HI', de: 'DE', dc: 'DC', gl: 'GRL', aq: 'ATA', nh: 'NH', wvi: 'I-64', chs: 'CRW', cln: 'CLN', isl: 'ISL', swe: 'SWE', fin: 'FIN', mon: 'MCO', wal: 'WAL', ken: 'KEN', gre: 'GRC', jap: 'JPN', chl: 'CHL', sar: 'SAR' };

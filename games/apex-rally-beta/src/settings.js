@@ -98,7 +98,7 @@ export function makeSettings(G) {
   ]);
 
   add('acc', 'Seeing', [
-    { id: 'menuW', n: 'Menu size', note: 'How much of the screen the title and the menus take. On a phone held upright they are always as wide as the screen.', opts: () => [[0.3333, 'A third'], [0.42, 'Two fifths'], [0.5, 'Half'], [0.6667, 'Two thirds']], get: () => S.acc.menuW || 0.42, set: v => { S.acc.menuW = v; G.acc(); } },
+    { id: 'menuW', n: 'Menu size', note: 'How much of the screen the title and the menus take. On a phone held upright they are always as wide as the screen.', opts: () => [[0.3333, 'A third'], [0.44, '44%'], [0.5, 'Half'], [0.6667, 'Two thirds']], get: () => S.acc.menuW || 0.44, set: v => { S.acc.menuW = v; G.acc(); } },
     flag('hv', 'High visibility', 'A bright edge round the car, brighter corner boards and marker poles, solid black readouts and a frame round the pace notes.', { get: () => !!S.acc.hv, set: v => { S.acc.hv = v; G.acc(); } }),
     { id: 'cv', n: 'Colour vision', note: 'Shifts the colours that are hard to tell apart. Nothing in the game is told by colour alone.', opts: () => [['off', 'Standard'], ['protan', 'Red-weak'], ['deutan', 'Green-weak'], ['tritan', 'Blue-weak']], get: () => S.acc.cv, set: v => { S.acc.cv = v; G.grade(); } },
     { id: 'txt', n: 'Text size', opts: () => [[1, 'Normal'], [1.15, 'Large'], [1.3, 'Largest']], get: () => S.acc.txt, set: v => { S.acc.txt = v; G.acc(); } },
