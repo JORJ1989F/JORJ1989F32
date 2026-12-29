@@ -43,7 +43,7 @@ Produced by Jack Orville Rose Jr. Written December 28, 2026, for Beta 0.10.
 
 **Lettering:** Barlow and Barlow Condensed, drawn after California's road signs and number plates. One big thing on each screen, everything else in three sizes.
 
-**Layout:** the sheet takes the left third, the road the rest. On a phone held upright the title takes the bottom third and a menu the lower two thirds. Settings, Accessibility, Menu size makes the sheet wider for anyone who needs it.
+**Layout:** the sheet takes the left two fifths, the road the rest. On a phone held upright the title takes the bottom third and a menu the lower two thirds. Settings, Accessibility, Menu size makes the sheet wider for anyone who needs it.
 
 **The signature:** the map. It is drawn from the very ground you will drive on: height lines, woods, lakes, the road coloured by its surface, a square for every kilometre, and below it the climb with a tick for every pace note. Drag along it and the picture beside it shows the road at that spot.
 
@@ -55,7 +55,7 @@ Produced by Jack Orville Rose Jr. Written December 28, 2026, for Beta 0.10.
 | --- | --- |
 | Camera in the leaves | Moves only up and down the road |
 | Level choice and loading on black | The picture behind changes to the level you are on |
-| Two thirds of the screen | One third |
+| Two thirds of the screen | Two fifths (first one third, made wider on December 29) |
 | Mat, slants, cut corners, segment digits | Gone |
 | Letter codes | A photograph from every rally |
 | Road not shown | The map |

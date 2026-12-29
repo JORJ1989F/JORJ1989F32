@@ -14,7 +14,7 @@ Version 0.10. Produced by Jack Orville Rose Jr. Made from Apex Rally 3.0 (`JORJ1
 | People, animals, service cars | Boxes | Rounded figures that stand, wave and graze as before |
 | Sky | Flat cloud pattern | Clouds with a lit and a shaded side; a low sun no longer whites out the road |
 | Colour | ACES | AgX, a light plan for each rally, one grade |
-| Menus | Panel in the style of a car dashboard | A survey map of the stage on a plain sheet, a third of the screen wide (see DESIGN.md) |
+| Menus | Panel in the style of a car dashboard | A survey map of the stage on a plain sheet, two fifths of the screen wide (see DESIGN.md) |
 
 ## What was not changed
 

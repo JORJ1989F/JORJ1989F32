@@ -4,7 +4,7 @@ Started from Apex Rally Beta 0.9 in JORJ1989F21 (commit 1761c0c), copied without
 
 ## Menus and screens
 
-- The title and every menu take a third of the screen. On a phone held upright the title takes the bottom third and a menu the lower two thirds. Settings, Accessibility, Menu size changes it.
+- The title and every menu take about two fifths of the screen (a third until December 29). On a phone held upright the title takes the bottom third and a menu the lower two thirds. Settings, Accessibility, Menu size changes it.
 - The stage page shows a map of the stage, drawn from its own ground, with the climb and the pace notes below it. Drag along it to look at the road.
 - All 25 rallies are shown by a photograph taken in them, car classes by a car, seasons, rivals and driving help by small pictures.
 - Two-way choices are switches, amounts are sliders, and every other choice shows how many there are.

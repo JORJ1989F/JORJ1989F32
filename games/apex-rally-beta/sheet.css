@@ -18,7 +18,7 @@
   /* gaps: tight inside a group, loose between groups */
   --g1: calc(4 * var(--u)); --g2: calc(8 * var(--u)); --g3: calc(14 * var(--u)); --g4: calc(24 * var(--u)); --g5: calc(40 * var(--u));
   --edge: clamp(14px, 1.25vw, 40px); --hit: calc(44 * var(--u));
-  --third: .3333; --mw: max(calc(100vw * var(--third)), min(430px, 100vw)); /* menus take a third of the screen (Settings, Accessibility) */
+  --third: .42; --mw: max(calc(100vw * var(--third)), min(430px, 100vw)); /* menus take two fifths of the screen (Settings, Accessibility) */
   --u: 1px; /* one step of every drawn size; bigger on very large screens so nothing shrinks to a hairline */
   --hud: 1; --txt: 1; --tb: 1; --to: .62;
 }
