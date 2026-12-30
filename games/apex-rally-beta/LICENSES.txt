@@ -30,3 +30,4 @@ The license texts are in the lemo-opuscar folder.
 
 LETTERING (fonts/)
 Barlow and Barlow Condensed, SIL Open Font License 1.1, in fonts/OFL-Barlow.txt.
+DSEG7 Classic by keshikan, SIL Open Font License 1.1, in fonts/DSEG-LICENSE.txt.
