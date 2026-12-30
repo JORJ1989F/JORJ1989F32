@@ -4,7 +4,7 @@
 // (pictures, models, fonts, roads) come from the copy when there is one, and are refreshed in the background.
 // Each address of the game has a copy of its own, so removing one leaves the others alone.
 // Produced by Jack Orville Rose Jr
-const CACHE = 'apex-rally-beta-v2-kit8' + new URL('.', self.location.href).pathname, WAIT = 6000;
+const CACHE = 'apex-rally-beta-v2-kit9' + new URL('.', self.location.href).pathname, WAIT = 6000;
 const code = (p) => /\.(html|js|css|webmanifest)$|\/$/.test(p) || p.endsWith('/index.json');
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
